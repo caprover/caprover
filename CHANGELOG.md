@@ -9,6 +9,7 @@ Available as `edge`
 - Fixed: One-click deployments failing when variable values contain quotes, backslashes, or line breaks that break template parsing [PR-2549](https://github.com/caprover/caprover/pull/2549)
 - Fixed: Dashboard and Teal Zen layout backgrounds using light colors in dark mode [PR-274](https://github.com/caprover/caprover-frontend/pull/274) [PR-2550](https://github.com/caprover/caprover/pull/2550)
 - Update: Removed the CapRover-specific appendix from the Apache 2.0 license [309b588](https://github.com/caprover/caprover/commit/309b588425128f1d0d105373c3f90979a26bae5e)
+- Security: Removed embedded HTTP(S) Git credentials from cloned repository and submodule remote URLs before Docker builds. Build steps that fetch from private Git repositories now require separate authentication. Rotate credentials that may have been included in previously built images [PR-2563](https://github.com/caprover/caprover/pull/2563)
 
 ## [1.16.1] - 2026-11-18
 
