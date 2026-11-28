@@ -178,4 +178,57 @@ describe('Authenticator.changepass', () => {
             )
         ).resolves.toBe(true)
     })
+
+    test('rejects multibyte UTF-8 passwords exceeding bcrypt 72-byte input limit without rotating token version', async () => {
+        const authenticator = createAuthenticator()
+        const initialPass = 'current-pass-123'
+        const savedHash = bcrypt.hashSync(
+            secret + namespace + initialPass,
+            bcrypt.genSaltSync(4)
+        )
+        const tokenBefore = await authenticator.getAuthToken(
+            otpValid,
+            initialPass,
+            savedHash
+        )
+
+        // 43-byte prefix + 15x 2-byte 'é' (30 bytes) + 1-byte 'A' = 74 UTF-8 bytes (> 72)
+        const overByteLimitPass = 'é'.repeat(15) + 'A'
+        expect(overByteLimitPass.length).toBeLessThanOrEqual(29)
+        expect(
+            Buffer.byteLength(secret + namespace + overByteLimitPass, 'utf8')
+        ).toBe(74)
+
+        await expect(
+            authenticator.changepass(initialPass, overByteLimitPass, savedHash)
+        ).rejects.toMatchObject({
+            captainErrorType: ApiStatusCodes.STATUS_ERROR_GENERIC,
+            apiMessage: expect.stringContaining('72-byte'),
+        })
+
+        await expect(
+            authenticator.decodeAuthToken(tokenBefore)
+        ).resolves.toMatchObject({
+            namespace,
+        })
+
+        // 43-byte prefix + 14x 2-byte 'é' (28 bytes) + 1-byte 'A' = 72 UTF-8 bytes (exact limit)
+        const exactByteLimitPass = 'é'.repeat(14) + 'A'
+        expect(
+            Buffer.byteLength(secret + namespace + exactByteLimitPass, 'utf8')
+        ).toBe(72)
+
+        const newHash = await authenticator.changepass(
+            initialPass,
+            exactByteLimitPass,
+            savedHash
+        )
+
+        await expect(
+            authenticator.isPasswordCorrect(exactByteLimitPass, newHash)
+        ).resolves.toBe(true)
+        await expect(
+            authenticator.isPasswordCorrect('é'.repeat(14) + 'B', newHash)
+        ).resolves.toBe(false)
+    })
 })
