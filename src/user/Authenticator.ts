@@ -45,6 +45,8 @@ export interface OtpConfig {
 }
 
 class Authenticator {
+    static readonly MAX_PASSWORD_LENGTH = 29
+
     private encryptionKey: string
     private namespace: string
     private tokenVersion: string
@@ -60,8 +62,8 @@ class Authenticator {
     changepass(oldPass: string, newPass: string, savedHashedPassword: string) {
         const self = this
 
-        oldPass = oldPass ?? ''
-        newPass = newPass ?? ''
+        oldPass = `${oldPass ?? ''}`
+        newPass = `${newPass ?? ''}`
 
         return Promise.resolve()
             .then(function () {
@@ -69,6 +71,13 @@ class Authenticator {
                     throw ApiStatusCodes.createError(
                         ApiStatusCodes.STATUS_ERROR_GENERIC,
                         'Password is too small.'
+                    )
+                }
+
+                if (newPass.length > Authenticator.MAX_PASSWORD_LENGTH) {
+                    throw ApiStatusCodes.createError(
+                        ApiStatusCodes.STATUS_ERROR_GENERIC,
+                        `Password is too long - maximum ${Authenticator.MAX_PASSWORD_LENGTH} characters.`
                     )
                 }
 
