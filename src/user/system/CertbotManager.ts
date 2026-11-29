@@ -584,9 +584,22 @@ export class CertCommandGenerator {
         const parsed = ShellQuote.parse(command, (key: string) => {
             return variables[key] ?? `\${${key}}`
         })
-        if (parsed.some((x) => typeof x !== 'string')) {
+        // Commands run directly via Docker exec without a shell, so unquoted glob tokens (e.g. *.domain) are literal arguments.
+        return parsed.map((entry) => {
+            if (typeof entry === 'string') {
+                return entry
+            }
+            if (
+                entry &&
+                typeof entry === 'object' &&
+                'op' in entry &&
+                entry.op === 'glob' &&
+                'pattern' in entry &&
+                typeof entry.pattern === 'string'
+            ) {
+                return entry.pattern
+            }
             throw new Error(`Invalid command: ${command}`)
-        }
-        return parsed as string[]
+        })
     }
 }
