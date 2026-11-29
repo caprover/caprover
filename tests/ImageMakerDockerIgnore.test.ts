@@ -213,7 +213,10 @@ describe('ImageMaker build context', () => {
         const buildVersion = CaptainConstants.configs.defaultDockerBuildVersion
         CaptainConstants.configs.defaultDockerBuildVersion = '1'
         try {
-            await fs.outputFile(source('.dockerignore'), 'docs')
+            await fs.outputFile(
+                source('.dockerignore'),
+                ['docs', '*.dockerignore'].join('\n')
+            )
             await fs.outputFile(source('Dockerfile.dockerignore'), '.git')
 
             expect(await buildContextEntries()).toEqual([
@@ -221,7 +224,6 @@ describe('ImageMaker build context', () => {
                 '.git/config',
                 'CHANGELOG.md',
                 'Dockerfile',
-                'Dockerfile.dockerignore',
                 'README.md',
                 'index.js',
                 'src/notes.md',

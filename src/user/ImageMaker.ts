@@ -608,8 +608,7 @@ export default class ImageMaker {
                 // because the builder reads them.
                 return dockerIgnore?.listContext(sourceDirectory, [
                     DOCKER_FILE,
-                    DOCKER_IGNORE_FILE,
-                    DOCKERFILE_DOCKER_IGNORE_FILE,
+                    ...dockerIgnoreFiles,
                 ])
             })
             .catch(function (error: AnyError) {
