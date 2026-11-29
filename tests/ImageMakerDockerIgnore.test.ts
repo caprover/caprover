@@ -93,8 +93,8 @@ describe('ImageMaker build context', () => {
             ].join('\n')
         )
 
+        // BuildKit reads the Dockerfile from the context, so it is always sent.
         expect(await buildContextEntries()).toEqual([
-            '.dockerignore',
             'Dockerfile',
             'README.md',
             'docs/keep.txt',
@@ -174,7 +174,6 @@ describe('ImageMaker build context', () => {
 
         // Like BuildKit, an excluded directory is only sent for what it holds.
         expect(await buildContextEntries(true)).toEqual([
-            '.dockerignore',
             'Dockerfile',
             'frontend',
             'frontend/package.json',
@@ -200,7 +199,6 @@ describe('ImageMaker build context', () => {
             '.dockerignore',
             'CHANGELOG.md',
             'Dockerfile',
-            'Dockerfile.dockerignore',
             'README.md',
             'docs/keep.txt',
             'docs/other.txt',
@@ -252,16 +250,51 @@ describe('ImageMaker build context', () => {
         ])
     })
 
+    test('writes a linked Dockerfile as a file, so an ignored target is not needed', async () => {
+        await fs.remove(source('Dockerfile'))
+        await fs.outputFile(source('build/image.Dockerfile'), 'FROM busybox')
+        await fs.symlink('build/image.Dockerfile', source('Dockerfile'))
+        await fs.outputFile(source('.dockerignore'), 'build')
+
+        const imageMaker = new ImageMaker(
+            {} as any,
+            {} as any,
+            'captain',
+            {} as any
+        )
+        await (imageMaker as any).convertCaptainDefinitionToDockerfile(
+            { schemaVersion: 2, dockerfilePath: './Dockerfile' },
+            source()
+        )
+
+        expect((await fs.lstat(source('Dockerfile'))).isFile()).toBe(true)
+        expect(await fs.readFile(source('Dockerfile'), 'utf8')).toBe(
+            'FROM busybox'
+        )
+        expect(
+            await fs.readFile(source('build/image.Dockerfile'), 'utf8')
+        ).toBe('FROM busybox')
+        // Only regular files are listed, so the Dockerfile is not a link.
+        expect(await buildContextEntries()).toEqual([
+            '.dockerignore',
+            '.git/config',
+            'CHANGELOG.md',
+            'Dockerfile',
+            'README.md',
+            'docs/keep.txt',
+            'docs/other.txt',
+            'index.js',
+            'src/notes.md',
+        ])
+    })
+
     test('excludes names that are properties of Object.prototype', async () => {
         for (const file of ['constructor', '__proto__', 'toString']) {
             await fs.outputFile(source(file), file)
         }
         await fs.outputFile(source('.dockerignore'), '*')
 
-        expect(await buildContextEntries()).toEqual([
-            '.dockerignore',
-            'Dockerfile',
-        ])
+        expect(await buildContextEntries()).toEqual(['Dockerfile'])
     })
 
     test('sends a file whose name starts with @ as a file', async () => {

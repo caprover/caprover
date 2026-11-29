@@ -142,6 +142,8 @@ describe('DockerIgnore', () => {
         ['a[^x]b', 'a/b', true],
         ['**/x*', 'ab/x', true],
         ['**/x*', 'a\nb/x', false],
+        // a range may start and end with the same character
+        ['[a-a]', 'a', true],
     ])('pattern %j and path %j match: %j', (pattern, file, expected) => {
         expect(matches([pattern], file)).toBe(expected)
     })
@@ -169,6 +171,9 @@ describe('DockerIgnore', () => {
         '[-x]',
         '\\',
         '[a-b-c]',
+        // Docker rejects a range that ends below its start
+        '[z-a]',
+        '[^z-a]',
         '[',
         '[^',
         '[^bc',
@@ -237,6 +242,15 @@ describe('DockerIgnore', () => {
         expect(() => DockerIgnore.parse(patterns).matches(file)).toThrow(
             'too complex'
         )
+        expect(Date.now() - started).toBeLessThan(1000)
+
+        // Each range of a class counts toward the limit.
+        const ranges = Array.from({ length: 20000 }, function (_, i) {
+            const char = String.fromCodePoint(0x4e00 + i)
+            return `${char}-${char}`
+        }).join('')
+        started = Date.now()
+        expect(() => matches([`*[${ranges}]`], file)).toThrow('too complex')
         expect(Date.now() - started).toBeLessThan(1000)
     })
 })

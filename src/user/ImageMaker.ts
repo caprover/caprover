@@ -475,10 +475,23 @@ export default class ImageMaker {
                 }
             })
             .then(function (dockerfileContent) {
-                return fs.outputFile(
-                    `${directoryWithCaptainDefinition}/${DOCKER_FILE}`,
-                    dockerfileContent
-                )
+                const dockerfile = `${directoryWithCaptainDefinition}/${DOCKER_FILE}`
+                // Write a regular file instead of through a link. The link's target
+                // can be left out of the build context by .dockerignore.
+                return fs
+                    .lstat(dockerfile)
+                    .then(
+                        function (stat) {
+                            if (stat.isSymbolicLink())
+                                return fs.unlink(dockerfile)
+                        },
+                        function () {
+                            // there is no Dockerfile yet
+                        }
+                    )
+                    .then(function () {
+                        return fs.outputFile(dockerfile, dockerfileContent)
+                    })
             })
     }
 
@@ -590,12 +603,20 @@ export default class ImageMaker {
         sourceDirectory: string,
         tarFilePath: string
     ) {
-        // BuildKit (build version 2) reads Dockerfile.dockerignore instead of
-        // .dockerignore when it exists. The Dockerfile is always ./Dockerfile here.
-        const dockerIgnoreFiles =
+        // With BuildKit (build version 2), docker build reads Dockerfile.dockerignore
+        // instead of .dockerignore when it exists. The Dockerfile is always
+        // ./Dockerfile here.
+        const buildKit =
             CaptainConstants.configs.defaultDockerBuildVersion === '2'
-                ? [DOCKERFILE_DOCKER_IGNORE_FILE, DOCKER_IGNORE_FILE]
-                : [DOCKER_IGNORE_FILE]
+        const dockerIgnoreFiles = buildKit
+            ? [DOCKERFILE_DOCKER_IGNORE_FILE, DOCKER_IGNORE_FILE]
+            : [DOCKER_IGNORE_FILE]
+        // BuildKit reads the Dockerfile from an uploaded context and applies no
+        // ignore file to it. The legacy builder reads .dockerignore, and leaves
+        // the Dockerfile and .dockerignore out of the image when they match it.
+        const alwaysIncluded = buildKit
+            ? [DOCKER_FILE]
+            : [DOCKER_FILE, DOCKER_IGNORE_FILE]
 
         return Promise.resolve() //
             .then(function () {
@@ -604,12 +625,10 @@ export default class ImageMaker {
             .then(function (dockerIgnore) {
                 // The Docker CLI applies .dockerignore before it sends the build context,
                 // but the Docker API does not, so the context is filtered here.
-                // Like the Docker CLI, the Dockerfile and the ignore files are always sent,
-                // because the builder reads them.
-                return dockerIgnore?.listContext(sourceDirectory, [
-                    DOCKER_FILE,
-                    ...dockerIgnoreFiles,
-                ])
+                return dockerIgnore?.listContext(
+                    sourceDirectory,
+                    alwaysIncluded
+                )
             })
             .catch(function (error: AnyError) {
                 throw ApiStatusCodes.createError(

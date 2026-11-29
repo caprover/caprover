@@ -87,6 +87,12 @@ function badPattern(pattern: string): Error {
     return new Error(`syntax error in pattern: ${pattern}`)
 }
 
+function tooComplex(budget: Budget): Error {
+    return new Error(
+        `the patterns are too complex to match ${JSON.stringify(budget.file)}`
+    )
+}
+
 function trimSpace(value: string) {
     const chars = Array.from(value)
     let start = 0
@@ -148,6 +154,8 @@ function readClass(pattern: string, chars: string[], index: number) {
         let high = low
         if (chars[low.index] === '-') {
             high = readClassChar(pattern, chars, low.index + 1)
+            // Docker rejects a range that ends below its start
+            if (high.char < low.char) throw badPattern(pattern)
         }
         ranges.push([low.char, high.char])
         index = high.index
@@ -310,11 +318,7 @@ function tokensMatch(
 
     for (const char of text) {
         budget.steps -= currentCount
-        if (budget.steps < 0) {
-            throw new Error(
-                `the patterns are too complex to match ${JSON.stringify(budget.file)}`
-            )
-        }
+        if (budget.steps < 0) throw tooComplex(budget)
 
         generation++
         nextCount = 0
@@ -337,6 +341,9 @@ function tokensMatch(
             } else if (token.kind === 'anyRest') {
                 if (char !== NEW_LINE) add(state, false)
             } else if (token.kind === 'class') {
+                // A class can hold many ranges, and each one is compared.
+                budget.steps -= token.ranges.length
+                if (budget.steps < 0) throw tooComplex(budget)
                 if (classMatches(token, char)) add(state + 1, false)
             }
         }
