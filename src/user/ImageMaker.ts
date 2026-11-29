@@ -35,7 +35,6 @@
 
 */
 
-import dockerIgnore from '@balena/dockerignore'
 import fs = require('fs-extra')
 import tar = require('tar')
 import path = require('path')
@@ -48,6 +47,7 @@ import { ICaptainDefinition } from '../models/ICaptainDefinition'
 import { IImageSource } from '../models/IImageSource'
 import { AnyError } from '../models/OtherTypes'
 import CaptainConstants from '../utils/CaptainConstants'
+import DockerIgnore from '../utils/DockerIgnore'
 import GitHelper from '../utils/GitHelper'
 import BuildLog from './BuildLog'
 import DockerRegistryHelper from './DockerRegistryHelper'
@@ -57,6 +57,7 @@ const RAW_SOURCE_DIRECTORY = 'source_files'
 const TAR_FILE_NAME_READY_FOR_DOCKER = 'image.tar'
 const DOCKER_FILE = 'Dockerfile'
 const DOCKER_IGNORE_FILE = '.dockerignore'
+const DOCKERFILE_DOCKER_IGNORE_FILE = `${DOCKER_FILE}.dockerignore`
 
 export class BuildLogsManager {
     private buildLogs: IHashMapGeneric<BuildLog>
@@ -589,75 +590,42 @@ export default class ImageMaker {
         sourceDirectory: string,
         tarFilePath: string
     ) {
-        const dockerIgnorePath = path.join(sourceDirectory, DOCKER_IGNORE_FILE)
+        // BuildKit (build version 2) reads Dockerfile.dockerignore instead of
+        // .dockerignore when it exists. The Dockerfile is always ./Dockerfile here.
+        const dockerIgnoreFiles =
+            CaptainConstants.configs.defaultDockerBuildVersion === '2'
+                ? [DOCKERFILE_DOCKER_IGNORE_FILE, DOCKER_IGNORE_FILE]
+                : [DOCKER_IGNORE_FILE]
 
         return Promise.resolve() //
             .then(function () {
-                return fs.pathExists(dockerIgnorePath)
+                return DockerIgnore.read(sourceDirectory, dockerIgnoreFiles)
             })
-            .then(function (exists) {
-                return exists ? fs.readFile(dockerIgnorePath, 'utf8') : ''
-            })
-            .then(function (dockerIgnoreContent) {
+            .then(function (dockerIgnore) {
                 // The Docker CLI applies .dockerignore before it sends the build context,
                 // but the Docker API does not, so the context is filtered here.
-                // @balena/dockerignore copies + ( ) { } | into a regular expression, while Docker
-                // matches them literally, so they are escaped unless they already are.
-                const rules = dockerIgnore({ ignorecase: false }).add(
-                    dockerIgnoreContent.replace(/\\.|[+(){}|]/g, (match) =>
-                        match.length === 1 ? `\\${match}` : match
-                    )
+                // Like the Docker CLI, the Dockerfile and the ignore files are always sent,
+                // because the builder reads them.
+                return dockerIgnore?.listContext(sourceDirectory, [
+                    DOCKER_FILE,
+                    DOCKER_IGNORE_FILE,
+                    DOCKERFILE_DOCKER_IGNORE_FILE,
+                ])
+            })
+            .catch(function (error: AnyError) {
+                throw ApiStatusCodes.createError(
+                    ApiStatusCodes.BUILD_ERROR,
+                    `${error.message}`
                 )
-
-                // The rules compile on first use, and tar calls the filter outside this
-                // promise, so an invalid pattern such as an unclosed [ is reported here.
-                try {
-                    rules.ignores(DOCKER_FILE)
-                } catch (error) {
-                    throw ApiStatusCodes.createError(
-                        ApiStatusCodes.BUILD_ERROR,
-                        `Invalid ${DOCKER_IGNORE_FILE}: ${error}`
-                    )
-                }
-
-                // Like the Docker CLI, an ignored directory is still walked when an
-                // exception (!pattern) can re-include something inside it.
-                const exceptions = dockerIgnoreContent
-                    .split('\n')
-                    .map((line) => line.trim())
-                    .filter((line) => line.startsWith('!'))
-                    .map((line) =>
-                        path.posix
-                            .normalize(line.substring(1).trim())
-                            .replace(/^\//, '')
-                    )
-
+            })
+            .then(function (entries) {
                 return tar.c(
                     {
                         file: tarFilePath,
                         cwd: sourceDirectory,
-                        filter: function (entryPath, stat) {
-                            // Like the Docker CLI, always send the Dockerfile and .dockerignore.
-                            // The builder needs them, and leaves them out of COPY if they are ignored.
-                            if (
-                                entryPath === './' ||
-                                entryPath === DOCKER_FILE ||
-                                entryPath === DOCKER_IGNORE_FILE ||
-                                !rules.ignores(entryPath)
-                            ) {
-                                return true
-                            }
-
-                            return (
-                                'isDirectory' in stat &&
-                                stat.isDirectory() &&
-                                exceptions.some((exception) =>
-                                    exception.startsWith(`${entryPath}/`)
-                                )
-                            )
-                        },
+                        noDirRecurse: !!entries,
                     },
-                    ['./']
+                    entries || ['./']
                 )
             })
     }
