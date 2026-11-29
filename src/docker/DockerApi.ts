@@ -901,7 +901,8 @@ class DockerApi {
         nodeId: string | undefined,
         volumeToMount: IAppVolume[] | undefined,
         arrayOfEnvKeyAndValue: IAppEnvVar[] | undefined,
-        resourcesObject?: IDockerContainerResource
+        resourcesObject?: IDockerContainerResource,
+        serviceMode?: any
     ) {
         const self = this
         const ports: IDockerApiPort[] = []
@@ -969,6 +970,15 @@ class DockerApi {
             EndpointSpec: {
                 Ports: ports,
             },
+        }
+
+        if (
+            serviceMode &&
+            typeof serviceMode === 'object' &&
+            !Array.isArray(serviceMode) &&
+            Object.keys(serviceMode).length > 0
+        ) {
+            dataToCreate.Mode = serviceMode
         }
 
         if (volumeToMount) {
@@ -1729,7 +1739,7 @@ class DockerApi {
                     instanceCount === 0
                 ) {
                     // assign instance count as replicas for replicated mode services, not for global mode services
-                    if (updatedData.Mode.Replicated) {
+                    if (updatedData.Mode && updatedData.Mode.Replicated) {
                         updatedData.Mode.Replicated.Replicas = instanceCount
                     }
                 }

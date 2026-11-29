@@ -34,6 +34,24 @@ import requireFromString = require('require-from-string')
 const ERROR_FIRST_ENABLE_ROOT_SSL =
     'You have to first enable SSL for your root domain'
 
+function extractServiceModeOverride(serviceUpdateOverride: any) {
+    if (
+        !serviceUpdateOverride ||
+        typeof serviceUpdateOverride !== 'object' ||
+        Array.isArray(serviceUpdateOverride)
+    ) {
+        return undefined
+    }
+
+    const mode = serviceUpdateOverride.Mode
+    if (!mode || typeof mode !== 'object' || Array.isArray(mode)) {
+        return undefined
+    }
+
+    const cleanedMode = Utils.mergeObjects({}, mode)
+    return Object.keys(cleanedMode).length > 0 ? cleanedMode : undefined
+}
+
 const serviceMangerCache = {} as IHashMapGeneric<ServiceManager>
 
 interface QueuedPromise {
@@ -1041,6 +1059,12 @@ class ServiceManager {
                         `Creating service ${serviceName} with default image, we will update image later`
                     )
 
+                    const serviceMode = extractServiceModeOverride(
+                        Utils.convertYamlOrJsonToObject(
+                            app.serviceUpdateOverride
+                        )
+                    )
+
                     // if we pass in networks here. Almost always it results in a delayed update which causes
                     // update errors if they happen right away!
                     return dockerApi
@@ -1051,7 +1075,8 @@ class ServiceManager {
                             undefined,
                             undefined,
                             undefined,
-                            undefined
+                            undefined,
+                            serviceMode
                         )
                         .then(() => true)
                 }

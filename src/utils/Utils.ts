@@ -34,21 +34,29 @@ export default class Utils {
         object2 = object2 || {}
 
         Object.keys(object2).forEach((k) => {
-            if (
-                !newObject[k] ||
-                Array.isArray(newObject[k]) ||
-                Array.isArray(object2[k])
-            ) {
-                newObject[k] = object2[k]
+            if (k === '__proto__' || k === 'constructor' || k === 'prototype') {
+                return
+            }
+
+            if (object2[k] === undefined) {
+                return
+            }
+
+            if (object2[k] === null) {
+                delete newObject[k]
+                return
+            }
+
+            if (typeof object2[k] === 'object' && !Array.isArray(object2[k])) {
+                const baseValue =
+                    newObject[k] &&
+                    typeof newObject[k] === 'object' &&
+                    !Array.isArray(newObject[k])
+                        ? newObject[k]
+                        : {}
+                newObject[k] = this.mergeObjects(baseValue, object2[k])
             } else {
-                if (
-                    typeof object2[k] === 'object' &&
-                    typeof newObject[k] === 'object'
-                ) {
-                    newObject[k] = this.mergeObjects(newObject[k], object2[k])
-                } else {
-                    newObject[k] = object2[k]
-                }
+                newObject[k] = object2[k]
             }
         })
 

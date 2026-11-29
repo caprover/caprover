@@ -39,3 +39,44 @@ test('Testing merge objects', () => {
     ) //
         .toStrictEqual({ k1: 'v1', k2: ['t3', 't4'] })
 })
+
+test('Deleting keys with explicit null in mergeObjects', () => {
+    expect(
+        Utils.mergeObjects(
+            { Mode: { Replicated: { Replicas: 1 } } },
+            { Mode: { Replicated: null, Global: {} } }
+        )
+    ) //
+        .toStrictEqual({ Mode: { Global: {} } })
+
+    expect(Utils.mergeObjects({ k1: 'v1', k2: 'v2' }, { k1: null })) //
+        .toStrictEqual({ k2: 'v2' })
+
+    expect(Utils.mergeObjects({ k1: 'v1' }, { k2: null })) //
+        .toStrictEqual({ k1: 'v1' })
+
+    const override = { Mode: { Replicated: null, Global: {} } }
+    expect(Utils.mergeObjects({}, override)) //
+        .toStrictEqual({ Mode: { Global: {} } })
+    expect(override).toStrictEqual({
+        Mode: { Replicated: null, Global: {} },
+    })
+
+    expect(Utils.mergeObjects({ k1: 'v1' }, { k1: undefined })) //
+        .toStrictEqual({ k1: 'v1' })
+
+    expect(
+        Utils.mergeObjects(
+            { count: 1, enabled: true, name: 'app' },
+            { count: 0, enabled: false, name: '' }
+        )
+    ) //
+        .toStrictEqual({ count: 0, enabled: false, name: '' })
+
+    const malicious = JSON.parse(
+        '{"__proto__":{"polluted":true},"constructor":{"bad":1},"prototype":{"bad":2},"safe":"ok"}'
+    )
+    const merged = Utils.mergeObjects({}, malicious)
+    expect(merged).toStrictEqual({ safe: 'ok' })
+    expect(({} as any).polluted).toBeUndefined()
+})
