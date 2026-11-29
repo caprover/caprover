@@ -29,10 +29,10 @@ router.post('/', function (req, res, next) {
     }
 
     // if password is more than 29 characters, return error
-    if (password.length > 29) {
+    if (password.length > Authenticator.MAX_PASSWORD_LENGTH) {
         const response = new BaseApi(
             ApiStatusCodes.STATUS_ERROR_GENERIC,
-            'password is too long - maximum 29 characters. If you had previously set a password longer than 29 characters, please use the first 29 characters.'
+            `password is too long - maximum ${Authenticator.MAX_PASSWORD_LENGTH} characters. If you had previously set a password longer than ${Authenticator.MAX_PASSWORD_LENGTH} characters, please use the first ${Authenticator.MAX_PASSWORD_LENGTH} characters.`
         )
         res.send(response)
         return
