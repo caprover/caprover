@@ -2,13 +2,19 @@
 
 Available as `edge`
 
-- Improved: Redesigned the app Deployment tab with an active deployment summary, paginated history, and separate controls for each deployment method [PR-276](https://github.com/caprover/caprover-frontend/pull/276)
+- New: Added support for permanent (301) and temporary (302) domain redirects [PR-2562](https://github.com/caprover/caprover/pull/2562) [PR-281](https://github.com/caprover/caprover-frontend/pull/281)
+- Improved: Redesigned the app Deployment tab with an active deployment summary, paginated history, build logs, and organized deployment controls with improved visual hierarchy [PR-276](https://github.com/caprover/caprover-frontend/pull/276) [PR-279](https://github.com/caprover/caprover-frontend/pull/279) [PR-280](https://github.com/caprover/caprover-frontend/pull/280)
+- Improved: Added an authentication method selector for Git deployments supporting public repositories, HTTPS credentials, and SSH deploy keys [PR-278](https://github.com/caprover/caprover-frontend/pull/278)
 - Improved: Made the Apps table sortable by configured instance count, with running instances breaking ties [PR-275](https://github.com/caprover/caprover-frontend/pull/275)
 - Improved: Added a link to Docker API compatibility guidance when an upgrade requires a newer Docker API [PR-2556](https://github.com/caprover/caprover/pull/2556)
 - Fixed: App domain redirects now go directly to HTTPS when the target domain has SSL enabled [PR-2557](https://github.com/caprover/caprover/pull/2557)
 - Fixed: One-click deployments failing when variable values contain quotes, backslashes, or line breaks that break template parsing [PR-2549](https://github.com/caprover/caprover/pull/2549)
+- Fixed: One-click app dependency ordering when using mapping-form `depends_on` [PR-2560](https://github.com/caprover/caprover/pull/2560)
+- Fixed: Password changes accepting passwords that exceed supported length limits [PR-2565](https://github.com/caprover/caprover/pull/2565)
+- Fixed: Custom Certbot commands rejecting unquoted wildcard arguments [PR-2567](https://github.com/caprover/caprover/pull/2567)
 - Fixed: Dashboard and Teal Zen layout backgrounds using light colors in dark mode [PR-274](https://github.com/caprover/caprover-frontend/pull/274) [PR-2550](https://github.com/caprover/caprover/pull/2550)
 - Update: Removed the CapRover-specific appendix from the Apache 2.0 license [309b588](https://github.com/caprover/caprover/commit/309b588425128f1d0d105373c3f90979a26bae5e)
+- Security: Use cryptographically secure randomness for generated One-Click App secrets while preserving existing placeholder syntax, character format, and length [PR-282](https://github.com/caprover/caprover-frontend/pull/282)
 - Security: Removed embedded HTTP(S) Git credentials from cloned repository and submodule remote URLs before Docker builds. Build steps that fetch from private Git repositories now require separate authentication. Rotate credentials that may have been included in previously built images [PR-2563](https://github.com/caprover/caprover/pull/2563)
 
 ## [1.16.1] - 2026-11-18
