@@ -131,6 +131,8 @@ export default class OneClickAppDeployManager {
             }
             for (const [name, service] of Object.entries(services)) {
                 composeAppConfig(service, `services.${name}`)
+                // Validate command/entrypoint syntax and Swarm compatibility upfront;
+                // the override YAML is generated later during each app's configuration step.
                 DockerComposeToServiceOverride.convertUnconsumedComposeParametersToServiceOverride(
                     service,
                     executionSemantics,

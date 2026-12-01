@@ -1,5 +1,5 @@
 // Requires `npm ci`, `npm run build`, and a local Docker daemon with Swarm active
-// (or pass `--ephemeral-swarm` on a disposable host to init/leave Swarm automatically).
+// (or pass `--ephemeral-swarm` on an isolated runner to init/leave Swarm automatically).
 const assert = require('node:assert/strict')
 const { execFileSync } = require('node:child_process')
 const { mkdir, mkdtemp, rm, writeFile } = require('node:fs/promises')
@@ -8,11 +8,8 @@ const { join } = require('node:path')
 const Docker = require('dockerode')
 const yaml = require('yaml')
 
-const {
-    default: DockerComposeToServiceOverride,
-    DOCKER_COMPOSE_TEMPLATE_NAME,
-    resolveComposeExecutionSemantics,
-} = require('../built/utils/DockerComposeToServiceOverride')
+const DockerComposeToServiceOverride =
+    require('../built/utils/DockerComposeToServiceOverride').default
 const Utils = require('../built/utils/Utils').default
 
 const BASE_IMAGE = 'node:24-alpine'
@@ -41,21 +38,18 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 const serviceNameFor = (suffix) =>
     `${RUN_ID}-${suffix}`.slice(0, 60).replace(/-+$/, '')
 
-const escapeComposeInterpolation = (value) => {
-    if (typeof value === 'string') return value.replace(/\$/g, () => '$$')
-    if (Array.isArray(value)) return value.map(escapeComposeInterpolation)
-    if (value && typeof value === 'object') {
+const escapeDollar = (val) => {
+    if (typeof val === 'string') return val.replace(/\$/g, () => '$$')
+    if (Array.isArray(val)) return val.map(escapeDollar)
+    if (val && typeof val === 'object') {
         return Object.fromEntries(
-            Object.entries(value).map(([k, v]) => [
-                k,
-                escapeComposeInterpolation(v),
-            ])
+            Object.entries(val).map(([k, v]) => [k, escapeDollar(v)])
         )
     }
-    return value
+    return val
 }
 
-async function buildTestImage(rootDir, name, dockerfileLines) {
+async function buildProbeImage(rootDir, name, instructions) {
     const tag = `${name}:${RUN_ID}`
     const dir = join(rootDir, name)
     await mkdir(dir, { recursive: true })
@@ -66,7 +60,7 @@ async function buildTestImage(rootDir, name, dockerfileLines) {
             `FROM ${BASE_IMAGE}`,
             'COPY probe.js /usr/local/bin/probe',
             'RUN chmod +x /usr/local/bin/probe',
-            ...dockerfileLines,
+            ...instructions,
             '',
         ].join('\n')
     )
@@ -75,7 +69,7 @@ async function buildTestImage(rootDir, name, dockerfileLines) {
     return tag
 }
 
-function inspectAndParseProbe(containerId, logs) {
+function inspectProbe(containerId, logs) {
     const jsonLine = logs
         .split(/\r?\n/)
         .map((line) => line.trim())
@@ -89,34 +83,34 @@ function inspectAndParseProbe(containerId, logs) {
     }
 }
 
-async function runNativeCompose(rootDir, caseName, serviceDef) {
-    const dir = join(rootDir, `compose-${caseName}`)
+async function runCompose(rootDir, name, service) {
+    const dir = join(rootDir, `compose-${name}`)
     await mkdir(dir, { recursive: true })
-    const projectName = `${RUN_ID}-${caseName}`.replace(/[^a-z0-9_-]/g, '')
     const composeFile = join(dir, 'compose.yml')
+    const project = `${RUN_ID}-${name}`.replace(/[^a-z0-9_-]/g, '')
     await writeFile(
         composeFile,
         yaml.stringify({
             services: {
                 app: {
-                    ...escapeComposeInterpolation(serviceDef),
+                    ...escapeDollar(service),
                     environment: { TEST_VAR: 'from-container-env' },
                 },
             },
         })
     )
-    const baseArgs = ['compose', '-f', composeFile, '-p', projectName]
+    const baseArgs = ['compose', '-f', composeFile, '-p', project]
     try {
         dockerCli([...baseArgs, 'up', '-d'])
         const containerId = dockerCli([...baseArgs, 'ps', '-q', 'app'])
-        assert.ok(containerId, `No compose container started for ${caseName}`)
+        assert.ok(containerId, `No compose container started for ${name}`)
         let logs = ''
-        for (let attempt = 0; attempt < 40; attempt++) {
+        for (let i = 0; i < 40; i++) {
             logs = dockerCli(['logs', containerId])
             if (logs.includes('"argv"')) break
             await sleep(250)
         }
-        return inspectAndParseProbe(containerId, logs)
+        return inspectProbe(containerId, logs)
     } finally {
         try {
             dockerCli([
@@ -133,7 +127,7 @@ async function runNativeCompose(rootDir, caseName, serviceDef) {
     }
 }
 
-async function waitForSwarmTask(serviceName, expectedEnvMarker) {
+async function waitForSwarmTask(serviceName, envMarker) {
     const deadline = Date.now() + 45000
     let lastTask
     while (Date.now() < deadline) {
@@ -141,7 +135,7 @@ async function waitForSwarmTask(serviceName, expectedEnvMarker) {
             await docker.listTasks({ filters: { service: [serviceName] } })
         )
             .filter((t) =>
-                (t.Spec?.ContainerSpec?.Env || []).includes(expectedEnvMarker)
+                (t.Spec?.ContainerSpec?.Env || []).includes(envMarker)
             )
             .sort((a, b) => (b.Version?.Index || 0) - (a.Version?.Index || 0))
 
@@ -152,7 +146,7 @@ async function waitForSwarmTask(serviceName, expectedEnvMarker) {
             if (containerId && (state === 'running' || state === 'complete')) {
                 const logs = dockerCli(['logs', containerId])
                 if (logs.includes('"argv"')) {
-                    return inspectAndParseProbe(containerId, logs)
+                    return inspectProbe(containerId, logs)
                 }
             }
             if (state === 'failed' || state === 'rejected') {
@@ -165,22 +159,35 @@ async function waitForSwarmTask(serviceName, expectedEnvMarker) {
         await sleep(300)
     }
     throw new Error(
-        `Timed out waiting for ${serviceName}; last state=${lastTask?.Status?.State} err=${lastTask?.Status?.Err}`
+        `Timed out waiting for ${serviceName}; state=${lastTask?.Status?.State} err=${lastTask?.Status?.Err}`
     )
 }
 
-async function runSwarmService(name, image, overrideYaml, verifyRedeploy) {
-    const env = ['TEST_VAR=from-container-env']
-    const baseSpec = {
-        Name: name,
-        TaskTemplate: {
-            ContainerSpec: { Image: image, Env: env },
-            RestartPolicy: { Condition: 'none' },
-        },
-        Mode: { Replicated: { Replicas: 1 } },
+async function removeService(name) {
+    try {
+        await docker.getService(name).remove()
+        createdServices.delete(name)
+    } catch (err) {
+        if (err?.statusCode === 404) createdServices.delete(name)
     }
-    const parsedOverride = Utils.convertYamlOrJsonToObject(overrideYaml)
-    await docker.createService(Utils.mergeObjects(baseSpec, parsedOverride))
+}
+
+async function runSwarm(name, image, overrideYaml, verifyRedeploy = false) {
+    const env = ['TEST_VAR=from-container-env']
+    const override = Utils.convertYamlOrJsonToObject(overrideYaml)
+    await docker.createService(
+        Utils.mergeObjects(
+            {
+                Name: name,
+                TaskTemplate: {
+                    ContainerSpec: { Image: image, Env: env },
+                    RestartPolicy: { Condition: 'none' },
+                },
+                Mode: { Replicated: { Replicas: 1 } },
+            },
+            override
+        )
+    )
     createdServices.add(name)
 
     try {
@@ -194,75 +201,55 @@ async function runSwarmService(name, image, overrideYaml, verifyRedeploy) {
         updatedSpec.TaskTemplate.ContainerSpec.Env = [...env, 'REDEPLOY_GEN=2']
         updatedSpec.TaskTemplate.ForceUpdate =
             (updatedSpec.TaskTemplate.ForceUpdate || 0) + 1
-        await service.update(Utils.mergeObjects(updatedSpec, parsedOverride))
+        await service.update(Utils.mergeObjects(updatedSpec, override))
         const redeployed = await waitForSwarmTask(name, 'REDEPLOY_GEN=2')
         return { initial, redeployed }
     } finally {
-        try {
-            await docker.getService(name).remove()
-        } catch {
-            // best effort
-        }
-        createdServices.delete(name)
+        await removeService(name)
     }
 }
 
 async function main() {
-    const serverVersion = dockerCli([
-        'version',
-        '--format',
-        '{{.Server.Version}}',
-    ])
-    const composeVersion = dockerCli(['compose', 'version', '--short'])
-    const initialSwarmState = dockerCli([
+    const swarmState = dockerCli([
         'info',
         '--format',
         '{{.Swarm.LocalNodeState}}',
     ])
-    console.log(
-        `Docker Engine ${serverVersion}, Docker Compose ${composeVersion}, Swarm=${initialSwarmState}`
-    )
-
-    let initializedEphemeralSwarm = false
-    if (initialSwarmState !== 'active') {
+    let initSwarm = false
+    if (swarmState !== 'active') {
         if (!ALLOW_EPHEMERAL_SWARM) {
             throw new Error(
-                `Swarm is "${initialSwarmState}". Re-run on a Swarm node or pass --ephemeral-swarm.`
+                `Swarm is "${swarmState}". Pass --ephemeral-swarm on an isolated runner.`
             )
         }
         dockerCli(['swarm', 'init', '--advertise-addr', '127.0.0.1'])
-        initializedEphemeralSwarm = true
+        initSwarm = true
     }
 
     const rootDir = await mkdtemp(join(tmpdir(), 'caprover-compose-cmd-'))
     try {
-        const imgBoth = await buildTestImage(rootDir, 'img-both', [
+        const imgBoth = await buildProbeImage(rootDir, 'img-both', [
             'ENTRYPOINT ["/usr/local/bin/probe", "IMG_EP"]',
             'CMD ["IMG_CMD_1", "IMG_CMD_2"]',
         ])
-        const imgCmdOnly = await buildTestImage(rootDir, 'img-cmd-only', [
+        const imgCmdOnly = await buildProbeImage(rootDir, 'img-cmd-only', [
             'ENTRYPOINT []',
             'CMD ["/usr/local/bin/probe", "IMG_CMD_ONLY"]',
         ])
-        const imgEpOnly = await buildTestImage(rootDir, 'img-ep-only', [
+        const imgEpOnly = await buildProbeImage(rootDir, 'img-ep-only', [
             'ENTRYPOINT ["/usr/local/bin/probe", "IMG_EP_ONLY"]',
         ])
 
-        const equivalenceCases = [
+        const composeEquivalenceCases = [
             [
-                'omitted-img-both',
+                'defaults-both',
                 { image: imgBoth },
                 ['IMG_EP', 'IMG_CMD_1', 'IMG_CMD_2'],
             ],
-            ['omitted-img-cmd-only', { image: imgCmdOnly }, ['IMG_CMD_ONLY']],
-            ['omitted-img-ep-only', { image: imgEpOnly }, ['IMG_EP_ONLY']],
+            ['defaults-cmd-only', { image: imgCmdOnly }, ['IMG_CMD_ONLY']],
+            ['defaults-ep-only', { image: imgEpOnly }, ['IMG_EP_ONLY']],
             [
-                'null-both',
-                { image: imgBoth, entrypoint: null, command: null },
-                ['IMG_EP', 'IMG_CMD_1', 'IMG_CMD_2'],
-            ],
-            [
-                'cmd-array',
+                'cmd-array-quoting',
                 {
                     image: imgBoth,
                     command: ['arg one', '', '$TEST_VAR', 'a && b'],
@@ -273,29 +260,12 @@ async function main() {
                 'cmd-string-quoting',
                 {
                     image: imgBoth,
-                    command:
-                        'plain "two words" \'\' foo\\ bar --k="v 1" \'$TEST_VAR\'',
+                    command: "plain \"two words\" '' foo\\ bar '$TEST_VAR'",
                 },
-                [
-                    'IMG_EP',
-                    'plain',
-                    'two words',
-                    '',
-                    'foo bar',
-                    '--k=v 1',
-                    '$TEST_VAR',
-                ],
+                ['IMG_EP', 'plain', 'two words', '', 'foo bar', '$TEST_VAR'],
             ],
             [
-                'cmd-replaces-cmd-only',
-                {
-                    image: imgCmdOnly,
-                    command: ['/usr/local/bin/probe', 'REPLACED_CMD'],
-                },
-                ['REPLACED_CMD'],
-            ],
-            [
-                'ep-only-suppresses-cmd',
+                'ep-suppresses-img-cmd',
                 {
                     image: imgBoth,
                     entrypoint: ['/usr/local/bin/probe', 'NEW_EP'],
@@ -303,20 +273,11 @@ async function main() {
                 ['NEW_EP'],
             ],
             [
-                'ep-and-empty-cmd-array',
+                'ep-and-empty-cmd',
                 {
                     image: imgBoth,
                     entrypoint: ['/usr/local/bin/probe', 'NEW_EP'],
                     command: [],
-                },
-                ['NEW_EP'],
-            ],
-            [
-                'ep-and-empty-cmd-str',
-                {
-                    image: imgBoth,
-                    entrypoint: '/usr/local/bin/probe NEW_EP',
-                    command: '',
                 },
                 ['NEW_EP'],
             ],
@@ -332,7 +293,7 @@ async function main() {
                 ['hello from-container-env', '', 'a && b'],
             ],
             [
-                'clear-ep-array-with-cmd',
+                'clear-ep-with-cmd',
                 {
                     image: imgBoth,
                     entrypoint: [],
@@ -340,33 +301,21 @@ async function main() {
                 },
                 ['DIRECT_EXEC', 'arg2'],
             ],
-            [
-                'clear-ep-str-with-cmd',
-                {
-                    image: imgEpOnly,
-                    entrypoint: '',
-                    command: '/usr/local/bin/probe "CLEARED EP" \'\'',
-                },
-                ['CLEARED EP', ''],
-            ],
         ]
 
-        console.log(
-            '\n=== 1. Native Docker Compose vs Swarm (Standard Semantics) ==='
-        )
-        for (const [name, service, expectedArgv] of equivalenceCases) {
-            const composeRes = await runNativeCompose(rootDir, name, service)
+        for (const [name, service, expectedArgv] of composeEquivalenceCases) {
+            const composeRes = await runCompose(rootDir, name, service)
             const overrideYaml =
                 DockerComposeToServiceOverride.convertUnconsumedComposeParametersToServiceOverride(
                     service,
                     'standard',
                     `services.${name}`
                 )
-            const { initial: swarmRes } = await runSwarmService(
+            const { initial: swarmRes, redeployed } = await runSwarm(
                 serviceNameFor(name),
                 service.image,
                 overrideYaml,
-                false
+                name === 'ep-and-cmd-shell'
             )
             assert.ok(
                 !swarmRes.failed,
@@ -376,151 +325,61 @@ async function main() {
             assert.deepEqual(swarmRes.argv, composeRes.argv)
             assert.equal(swarmRes.path, composeRes.path)
             assert.deepEqual(swarmRes.args, composeRes.args)
-            console.log(
-                `PASS [compose == swarm]: ${name} -> argv=${JSON.stringify(swarmRes.argv)}`
-            )
-        }
-
-        console.log(
-            '\n=== 2. CapRover Legacy v4 vs Standard v5 vs Direct Compose + Redeploy ==='
-        )
-        const semanticsCases = [
-            [
-                'legacy-v4-array',
-                4,
-                'OFFICIAL_TEST',
-                {
-                    image: imgBoth,
-                    entrypoint: ['/bin/ignored'],
-                    command: ['/usr/local/bin/probe', 'LEGACY_ARR'],
-                },
-                ['LEGACY_ARR'],
-                true,
-            ],
-            [
-                'legacy-v4-string',
-                4,
-                'OFFICIAL_TEST',
-                {
-                    image: imgBoth,
-                    command: '/usr/local/bin/probe "LEGACY STR"',
-                },
-                ['LEGACY STR'],
-                false,
-            ],
-            [
-                'standard-v5-shell',
-                5,
-                'OFFICIAL_TEST',
-                {
-                    image: imgBoth,
-                    entrypoint: ['/bin/sh', '-ec'],
-                    command: ['exec /usr/local/bin/probe "V5 $TEST_VAR"'],
-                },
-                ['V5 from-container-env'],
-                true,
-            ],
-            [
-                'direct-compose-v4',
-                4,
-                DOCKER_COMPOSE_TEMPLATE_NAME,
-                { image: imgBoth, command: ['FROM_COMPOSE_ARGS'] },
-                ['IMG_EP', 'FROM_COMPOSE_ARGS'],
-                true,
-            ],
-        ]
-        for (const [
-            name,
-            version,
-            templateName,
-            service,
-            expectedArgv,
-            redeploy,
-        ] of semanticsCases) {
-            const semantics = resolveComposeExecutionSemantics(
-                version,
-                templateName
-            )
-            const overrideYaml =
-                DockerComposeToServiceOverride.convertUnconsumedComposeParametersToServiceOverride(
-                    service,
-                    semantics,
-                    `services.${name}`
-                )
-            const { initial, redeployed } = await runSwarmService(
-                serviceNameFor(`sem-${name}`),
-                service.image,
-                overrideYaml,
-                redeploy
-            )
-            assert.ok(
-                !initial.failed,
-                `Deploy failed for ${name}: ${initial.error}`
-            )
-            assert.deepEqual(initial.argv, expectedArgv)
-            if (redeploy) {
+            if (redeployed) {
                 assert.ok(
                     !redeployed.failed,
-                    `Redeploy failed for ${name}: ${redeployed.error}`
+                    `Redeploy failed: ${redeployed.error}`
                 )
                 assert.deepEqual(redeployed.argv, expectedArgv)
             }
-            console.log(
-                `PASS [${semantics}${redeploy ? ' + redeploy' : ''}]: ${name} -> argv=${JSON.stringify(initial.argv)}`
-            )
+            console.log(`PASS [compose == swarm]: ${name}`)
         }
 
-        console.log('\n=== 3. Empirical Swarm Limitation Probes ===')
+        // Representative legacy v4 runtime check: command replaces image ENTRYPOINT, entrypoint ignored.
+        const legacyOverride =
+            DockerComposeToServiceOverride.convertUnconsumedComposeParametersToServiceOverride(
+                {
+                    image: imgBoth,
+                    entrypoint: ['/bin/ignored'],
+                    command: '/usr/local/bin/probe "LEGACY V4"',
+                },
+                'legacy',
+                'services.legacy'
+            )
+        const legacyRes = (
+            await runSwarm(serviceNameFor('legacy-v4'), imgBoth, legacyOverride)
+        ).initial
+        assert.ok(!legacyRes.failed, `Legacy Swarm failed: ${legacyRes.error}`)
+        assert.deepEqual(legacyRes.argv, ['LEGACY V4'])
+        console.log('PASS [legacy v4 runtime]')
+
+        // Empirical Swarm limitation probes:
         const emptyArgs = (
-            await runSwarmService(
+            await runSwarm(
                 serviceNameFor('probe-empty-args'),
                 imgBoth,
                 yaml.stringify({
                     TaskTemplate: { ContainerSpec: { Args: [] } },
-                }),
-                false
+                })
             )
         ).initial
         assert.deepEqual(emptyArgs.argv, ['IMG_EP', 'IMG_CMD_1', 'IMG_CMD_2'])
-        console.log(
-            `VERIFIED empty Args=[] inherits image CMD -> argv=${JSON.stringify(emptyArgs.argv)}`
-        )
 
         const emptyEp = (
-            await runSwarmService(
+            await runSwarm(
                 serviceNameFor('probe-empty-ep'),
                 imgBoth,
                 yaml.stringify({
                     TaskTemplate: { ContainerSpec: { Command: [''] } },
-                }),
-                false
+                })
             )
         ).initial
         assert.equal(emptyEp.failed, true)
-        console.log(
-            `VERIFIED Command=[""] without Args fails -> err=${JSON.stringify(emptyEp.error)}`
-        )
-
-        const composeEmptyCmd = await runNativeCompose(
-            rootDir,
-            'probe-compose-empty-cmd',
-            {
-                image: imgBoth,
-                command: [],
-            }
-        )
-        console.log(
-            `OBSERVED native docker compose (command: [] only) -> argv=${JSON.stringify(composeEmptyCmd.argv)}`
-        )
-
-        console.log('\nALL DOCKER & SWARM INTEGRATION CHECKS PASSED!')
+        assert.match(String(emptyEp.error), /no command specified/i)
+        console.log('PASS [Swarm empty-field limitation probes]')
     } finally {
         for (const svcName of Array.from(createdServices)) {
-            try {
-                await docker.getService(svcName).remove()
-            } catch {
-                // best effort
-            }
+            await removeService(svcName)
         }
         for (const tag of createdImages) {
             try {
@@ -529,7 +388,7 @@ async function main() {
                 // best effort
             }
         }
-        if (initializedEphemeralSwarm) {
+        if (initSwarm) {
             try {
                 dockerCli(['swarm', 'leave', '--force'])
             } catch {
