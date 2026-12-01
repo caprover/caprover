@@ -3,6 +3,7 @@
 Available as `edge`
 
 - New: Added support for to optionally choose 302 redirect [PR-2562](https://github.com/caprover/caprover/pull/2562) [PR-281](https://github.com/caprover/caprover-frontend/pull/281)
+- Improved: Docker Compose deployments now support standard `command` and `entrypoint` semantics. Introduced One-Click App v5 template support while preserving compatibility with existing v4 templates and previously deployed applications. Third-party One-Click App maintainers adopting `captainVersion: 5` should migrate intentional legacy entrypoint overrides from `command` to `entrypoint` [PR-2561](https://github.com/caprover/caprover/pull/2561)
 - Improved: Redesigned the app Deployment tab with an active deployment summary, paginated history, build logs, and organized deployment controls with improved visual hierarchy [PR-276](https://github.com/caprover/caprover-frontend/pull/276) [PR-279](https://github.com/caprover/caprover-frontend/pull/279) [PR-280](https://github.com/caprover/caprover-frontend/pull/280)
 - Improved: Added an authentication method selector for Git deployments supporting public repositories, HTTPS credentials, and SSH deploy keys [PR-278](https://github.com/caprover/caprover-frontend/pull/278)
 - Improved: Made the Apps table sortable by configured instance count, with running instances breaking ties [PR-275](https://github.com/caprover/caprover-frontend/pull/275)
