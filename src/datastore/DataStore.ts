@@ -14,6 +14,7 @@ import { NetDataInfo } from '../models/NetDataInfo'
 import CaptainConstants from '../utils/CaptainConstants'
 import CaptainEncryptor from '../utils/Encryptor'
 import Utils from '../utils/Utils'
+import ShadowConfigStore from './ShadowConfigStore'
 import AppsDataStore from './AppsDataStore'
 import ProDataStore from './ProDataStore'
 import ProjectsDataStore from './ProjectsDataStore'
@@ -111,12 +112,9 @@ class DataStore {
         const configPath = `${CaptainConstants.captainDataDirectory}/config-${namespace}.json`
         validateConfigFile(configPath)
 
-        const data = new Configstore(
+        const data = new ShadowConfigStore(
             `captain-store-${namespace}`, // This value seems to be unused
-            {},
-            {
-                configPath,
-            }
+            configPath
         )
 
         runDataStoreMigrations(data)

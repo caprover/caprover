@@ -67,3 +67,10 @@ jobs:
                   REGISTRY_USERNAME: ${{ secrets.REGISTRY_USERNAME }}
                   REGISTRY_PASSWORD: ${{ secrets.REGISTRY_PASSWORD }}
               run: bash ./release/cleanup-edge-tags.sh
+    datastore-upgrade:
+        needs: build-publish-docker-hub
+        runs-on: ubuntu-latest
+        timeout-minutes: 15
+        steps:
+            - uses: actions/checkout@v4
+            - run: ./dev-scripts/test-datastore-shadow-upgrade.sh "caprover/caprover-edge:$GITHUB_SHA"
