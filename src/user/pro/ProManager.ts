@@ -240,7 +240,6 @@ export default class ProManager {
             case CapRoverEventType.AppBuildSuccessful:
                 return true
 
-            case CapRoverEventType.ConfigStoreShadowReport:
             case CapRoverEventType.InstanceStarted:
             case CapRoverEventType.OneClickAppDetailsFetched:
             case CapRoverEventType.OneClickAppListFetched:
@@ -279,12 +278,7 @@ export default class ProManager {
                 return data.data // pulling out data part of CapRover Pro API response
             })
             .catch((err) => {
-                if (
-                    event.eventType !==
-                    CapRoverEventType.ConfigStoreShadowReport
-                ) {
-                    Logger.e(err, 'reportUnAuthAnalyticsEvent failed!')
-                }
+                Logger.e(err, 'reportUnAuthAnalyticsEvent failed!')
             })
     }
 }
