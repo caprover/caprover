@@ -423,6 +423,16 @@ export function install() {
                 value: CaptainConstants.configs.nginxPortNumber443 + '',
             })
 
+            if (EnvVar.CAPROVER_DISABLE_DATASTORE_SHADOW) {
+                env.push({
+                    key: 'CAPROVER_DISABLE_DATASTORE_SHADOW',
+                    value: 'true',
+                })
+            }
+            if (EnvVar.CAPROVER_DISABLE_ANALYTICS) {
+                env.push({ key: 'CAPROVER_DISABLE_ANALYTICS', value: 'true' })
+            }
+
             if (EnvVar.DEFAULT_PASSWORD) {
                 env.push({
                     key: EnvVar.keys.DEFAULT_PASSWORD,
