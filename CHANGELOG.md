@@ -2,6 +2,7 @@
 
 Available as `edge`
 
+- CapRover now compares datastore operations against a private copy in `/captain/datastore-shadow`. Configstore remains authoritative. Anonymous analytics include daily comparison counts. To disable shadow mode on the Captain service, set `CAPROVER_DISABLE_DATASTORE_SHADOW=true`. [PR-2574](https://github.com/caprover/caprover/pull/2574)
 - New: Added support for to optionally choose 302 redirect [PR-2562](https://github.com/caprover/caprover/pull/2562) [PR-281](https://github.com/caprover/caprover-frontend/pull/281)
 - Improved: Docker Compose deployments now support standard `command` and `entrypoint` semantics. Introduced One-Click App v5 template support while preserving compatibility with existing v4 templates and previously deployed applications. Third-party One-Click App maintainers adopting `captainVersion: 5` should migrate intentional legacy entrypoint overrides from `command` to `entrypoint` [PR-2561](https://github.com/caprover/caprover/pull/2561)
 - Improved: Redesigned the app Deployment tab with an active deployment summary, paginated history, build logs, and organized deployment controls with improved visual hierarchy [PR-276](https://github.com/caprover/caprover-frontend/pull/276) [PR-279](https://github.com/caprover/caprover-frontend/pull/279) [PR-280](https://github.com/caprover/caprover-frontend/pull/280)

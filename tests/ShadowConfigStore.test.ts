@@ -167,6 +167,50 @@ test('replay cannot mutate caller-owned inputs or execute a value getter twice',
     expect(contents(shadow)).toEqual(contents(file))
 })
 
+test('an unusable shadow from first startup preserves the vanilla migration and subsequent writes', () => {
+    const control = new Configstore(
+        'control',
+        {},
+        { configPath: path.join(dir, 'control.json') }
+    )
+    control.set('appDefinitions.001', { name: '001' })
+    fs.copyFileSync(control.path, file)
+    for (const method of ['get', 'set', 'delete', 'read', 'replace'] as const) {
+        jest.spyOn(JsonFileStore.prototype, method).mockImplementation(() => {
+            throw new Error('unavailable')
+        })
+    }
+    const store = start()
+    for (const participant of [control, store]) {
+        runDataStoreMigrations(participant)
+        participant.set('falseValue', false)
+        participant.delete('unused')
+    }
+    expect(store.get('appDefinitions')).toEqual(control.get('appDefinitions'))
+    expect(fs.readFileSync(file)).toEqual(fs.readFileSync(control.path))
+    expect(takeShadowReport()).toMatchObject({
+        initializationErrors: 1,
+        resynchronizationErrors: 1,
+        sets: 0,
+        reads: 0,
+    })
+})
+
+test.each(['symlink', 'hard link'])(
+    'rejects a live shadow %s to the authoritative file',
+    (kind) => {
+        const store = start()
+        fs.unlinkSync(shadow)
+        if (kind === 'symlink') fs.symlinkSync(file, shadow)
+        else fs.linkSync(file, shadow)
+        const replay = jest.spyOn(JsonFileStore.prototype, 'set')
+        store.set('verified', 17)
+        expect(contents(file)).toEqual({ verified: 17 })
+        expect(replay).not.toHaveBeenCalled()
+        expect(takeShadowReport().resynchronizationErrors).toBe(1)
+    }
+)
+
 test('propagates the identical authoritative error and skips replay', () => {
     const store = start()
     const error = new Error('failed')

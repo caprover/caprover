@@ -10,6 +10,7 @@ function isObject(value: unknown): value is Properties {
 
 // dot-prop 5 treats a backslash before a dot as an escaped separator.
 function segments(key: string) {
+    if (typeof key !== 'string') return []
     const parts = key.split('.')
     const result: string[] = []
     for (let i = 0; i < parts.length; i++) {
@@ -90,7 +91,7 @@ export default class JsonFileStore {
 
     get(key: string) {
         let value = this.read()
-        if (!isObject(value)) return value
+        if (!isObject(value) || typeof key !== 'string') return value
         const parts = segments(key)
         if (!parts.length) return undefined
         for (const part of parts) {
