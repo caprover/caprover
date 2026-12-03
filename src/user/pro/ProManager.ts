@@ -11,6 +11,8 @@ import { CapRoverEventType, ICapRoverEvent } from './../events/ICapRoverEvent'
 type API_METHOD = 'post' | 'get'
 
 const API_KEY_HEADER = 'x-api-key'
+// Analytics accepts UUIDv4 only. Group missing IDs without persisting a new ID.
+const UNKNOWN_SHADOW_ID = '00000000-0000-4000-8000-000000000000'
 
 export default class ProManager {
     private static activeApiIndex = Math.floor(Math.random() * 2)
@@ -244,9 +246,9 @@ export default class ProManager {
         return Promise.resolve()
             .then(async () => {
                 const installationId = shadowReport
-                    ? await this.proDataStore.getExistingInstallationId()
+                    ? (await this.proDataStore.getExistingInstallationId()) ||
+                      UNKNOWN_SHADOW_ID
                     : await this.proDataStore.getInstallationId()
-                if (!installationId) return
                 const { data } = await axios({
                     method: 'post',
                     data: { event },

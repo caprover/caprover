@@ -418,7 +418,7 @@ test('reports only numeric counters daily, even when header lookups read the sto
     expect(reportUnAuthAnalyticsEvent).toHaveBeenCalledTimes(2)
 })
 
-test('shadow analytics skips a missing ID and sets a bounded timeout for an existing ID', async () => {
+test('shadow analytics uses a report-only fallback until an installation ID exists', async () => {
     const store = start()
     const proStore = new ProDataStore(store)
     const getApiKey = jest.spyOn(proStore, 'getApiKey')
@@ -439,7 +439,16 @@ test('shadow analytics skips a missing ID and sets a bounded timeout for an exis
     try {
         axios.defaults.adapter = adapter
         await pro.reportUnAuthAnalyticsEvent(event)
-        expect(adapter).not.toHaveBeenCalled()
+        expect(adapter).toHaveBeenCalledTimes(1)
+        expect(adapter).toHaveBeenCalledWith(
+            expect.objectContaining({
+                timeout: 5000,
+                headers: expect.objectContaining({
+                    'x-installation-id': '00000000-0000-4000-8000-000000000000',
+                    'x-api-key': '',
+                }),
+            })
+        )
         expect(contents(file)).toEqual({})
         expect(writes).not.toHaveBeenCalled()
         store.set('pro.installationId', 'test-id')
