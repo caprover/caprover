@@ -47,6 +47,7 @@ import { ICaptainDefinition } from '../models/ICaptainDefinition'
 import { IImageSource } from '../models/IImageSource'
 import { AnyError } from '../models/OtherTypes'
 import CaptainConstants from '../utils/CaptainConstants'
+import DockerIgnore from '../utils/DockerIgnore'
 import GitHelper from '../utils/GitHelper'
 import BuildLog from './BuildLog'
 import DockerRegistryHelper from './DockerRegistryHelper'
@@ -55,6 +56,8 @@ import TemplateHelper from './TemplateHelper'
 const RAW_SOURCE_DIRECTORY = 'source_files'
 const TAR_FILE_NAME_READY_FOR_DOCKER = 'image.tar'
 const DOCKER_FILE = 'Dockerfile'
+const DOCKER_IGNORE_FILE = '.dockerignore'
+const DOCKERFILE_DOCKER_IGNORE_FILE = `${DOCKER_FILE}.dockerignore`
 
 export class BuildLogsManager {
     private buildLogs: IHashMapGeneric<BuildLog>
@@ -472,10 +475,23 @@ export default class ImageMaker {
                 }
             })
             .then(function (dockerfileContent) {
-                return fs.outputFile(
-                    `${directoryWithCaptainDefinition}/${DOCKER_FILE}`,
-                    dockerfileContent
-                )
+                const dockerfile = `${directoryWithCaptainDefinition}/${DOCKER_FILE}`
+                // Write a regular file instead of through a link. The link's target
+                // can be left out of the build context by .dockerignore.
+                return fs
+                    .lstat(dockerfile)
+                    .then(
+                        function (stat) {
+                            if (stat.isSymbolicLink())
+                                return fs.unlink(dockerfile)
+                        },
+                        function () {
+                            // there is no Dockerfile yet
+                        }
+                    )
+                    .then(function () {
+                        return fs.outputFile(dockerfile, dockerfileContent)
+                    })
             })
     }
 
@@ -587,14 +603,47 @@ export default class ImageMaker {
         sourceDirectory: string,
         tarFilePath: string
     ) {
+        // With BuildKit (build version 2), docker build reads Dockerfile.dockerignore
+        // instead of .dockerignore when it exists. The Dockerfile is always
+        // ./Dockerfile here.
+        const buildKit =
+            CaptainConstants.configs.defaultDockerBuildVersion === '2'
+        const dockerIgnoreFiles = buildKit
+            ? [DOCKERFILE_DOCKER_IGNORE_FILE, DOCKER_IGNORE_FILE]
+            : [DOCKER_IGNORE_FILE]
+        // BuildKit reads the Dockerfile from an uploaded context and applies no
+        // ignore file to it. The legacy builder reads .dockerignore, and leaves
+        // the Dockerfile and .dockerignore out of the image when they match it.
+        const alwaysIncluded = buildKit
+            ? [DOCKER_FILE]
+            : [DOCKER_FILE, DOCKER_IGNORE_FILE]
+
         return Promise.resolve() //
             .then(function () {
+                return DockerIgnore.read(sourceDirectory, dockerIgnoreFiles)
+            })
+            .then(function (dockerIgnore) {
+                // The Docker CLI applies .dockerignore before it sends the build context,
+                // but the Docker API does not, so the context is filtered here.
+                return dockerIgnore?.listContext(
+                    sourceDirectory,
+                    alwaysIncluded
+                )
+            })
+            .catch(function (error: AnyError) {
+                throw ApiStatusCodes.createError(
+                    ApiStatusCodes.BUILD_ERROR,
+                    `${error.message}`
+                )
+            })
+            .then(function (entries) {
                 return tar.c(
                     {
                         file: tarFilePath,
                         cwd: sourceDirectory,
+                        noDirRecurse: !!entries,
                     },
-                    ['./']
+                    entries || ['./']
                 )
             })
     }

@@ -17,6 +17,7 @@ Available as `edge`
 - Update: Removed the CapRover-specific appendix from the Apache 2.0 license [309b588](https://github.com/caprover/caprover/commit/309b588425128f1d0d105373c3f90979a26bae5e)
 - Security: Use cryptographically secure randomness for generated One-Click App secrets while preserving existing placeholder syntax, character format, and length [PR-282](https://github.com/caprover/caprover-frontend/pull/282)
 - Security: Removed embedded HTTP(S) Git credentials from cloned repository and submodule remote URLs before Docker builds. Build steps that fetch from private Git repositories now require separate authentication. Rotate credentials that may have been included in previously built images [PR-2563](https://github.com/caprover/caprover/pull/2563)
+- Fixed: Builds now apply `.dockerignore` (or `Dockerfile.dockerignore` with BuildKit) to the build context, as `docker build` does, so ignored files such as `.git` are no longer sent to the builder or copied into images. Builds that relied on ignored files being available need their ignore file updated. An ignore file that is invalid, larger than 64 KiB, or not a regular file inside the build context now fails the build [PR-2564](https://github.com/caprover/caprover/pull/2564)
 
 ## [1.16.1] - 2026-11-18
 
