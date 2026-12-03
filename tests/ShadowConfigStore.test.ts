@@ -104,6 +104,36 @@ test('a wrong reader and destructive shadow mutation leave production results an
     })
 })
 
+test('a failed initial stat skips one read comparison and resynchronizes once', () => {
+    const store = start()
+    store.set('value', false)
+    const reads = jest.spyOn(JsonFileStore.prototype, 'get')
+    jest.spyOn(fs, 'statSync').mockImplementationOnce(() => {
+        throw new Error('stat failed')
+    })
+
+    expect(store.get('value')).toBe(false)
+    expect(reads).not.toHaveBeenCalled()
+    expect(takeShadowReport()).toMatchObject({
+        executionErrors: 1,
+        skippedComparisons: 1,
+        concurrentChanges: 0,
+        resynchronizations: 1,
+    })
+    expect(store.get('value')).toBe(false)
+    expect(takeShadowReport().reads).toBe(1)
+})
+
+test('a missing authoritative file still permits a read comparison', () => {
+    const store = start()
+    fs.unlinkSync(file)
+    expect(store.get('missing')).toBeUndefined()
+    expect(takeShadowReport()).toMatchObject({
+        reads: 1,
+        skippedComparisons: 0,
+    })
+})
+
 test('concurrent external edits during replay are counted separately', () => {
     const store = start()
     jest.spyOn(JsonFileStore.prototype, 'set').mockImplementationOnce(() =>

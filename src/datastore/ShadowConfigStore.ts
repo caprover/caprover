@@ -159,7 +159,9 @@ export default class ShadowConfigStore extends Configstore {
             try {
                 before = revision(this.path)
             } catch {
+                counters.skippedComparisons++
                 this.failure()
+                return super.get(key)
             }
         }
         const result = super.get(key)
