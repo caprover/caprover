@@ -420,7 +420,10 @@ test('reports only numeric counters daily, even when header lookups read the sto
 
 test('shadow analytics skips a missing ID and sets a bounded timeout for an existing ID', async () => {
     const store = start()
-    const pro = new ProManager(new ProDataStore(store), {} as FeatureFlags)
+    const proStore = new ProDataStore(store)
+    const getApiKey = jest.spyOn(proStore, 'getApiKey')
+    const writes = jest.spyOn(store, 'set')
+    const pro = new ProManager(proStore, {} as FeatureFlags)
     const event = {
         eventType: CapRoverEventType.ConfigStoreShadowReport,
         eventMetadata: {},
@@ -438,13 +441,33 @@ test('shadow analytics skips a missing ID and sets a bounded timeout for an exis
         await pro.reportUnAuthAnalyticsEvent(event)
         expect(adapter).not.toHaveBeenCalled()
         expect(contents(file)).toEqual({})
+        expect(writes).not.toHaveBeenCalled()
         store.set('pro.installationId', 'test-id')
+        writes.mockClear()
         await pro.reportUnAuthAnalyticsEvent(event)
+        expect(writes).not.toHaveBeenCalled()
+        expect(getApiKey).not.toHaveBeenCalled()
         expect(adapter).toHaveBeenCalledWith(
             expect.objectContaining({
                 timeout: 5000,
                 headers: expect.objectContaining({
                     'x-installation-id': 'test-id',
+                    'x-api-key': '',
+                }),
+            })
+        )
+        store.delete('pro.installationId')
+        await pro.reportUnAuthAnalyticsEvent({
+            ...event,
+            eventType: CapRoverEventType.InstanceStarted,
+        })
+        const generated = await proStore.getExistingInstallationId()
+        expect(generated).toBeTruthy()
+        expect(writes).toHaveBeenCalledTimes(1)
+        expect(adapter).toHaveBeenLastCalledWith(
+            expect.objectContaining({
+                headers: expect.objectContaining({
+                    'x-installation-id': generated,
                     'x-api-key': '',
                 }),
             })

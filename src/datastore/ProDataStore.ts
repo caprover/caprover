@@ -38,19 +38,22 @@ class ProDataStore {
         })
     }
 
-    getInstallationId(createIfMissing = true) {
+    getExistingInstallationId() {
         const self = this
-        return Promise.resolve()
-            .then(function () {
-                return `${self.data.get(getDataKey(INSTALLATION_ID)) || ''}`
-            })
-            .then(function (installationId) {
-                if (installationId || !createIfMissing) return installationId
+        return Promise.resolve().then(function () {
+            return `${self.data.get(getDataKey(INSTALLATION_ID)) || ''}`
+        })
+    }
 
-                const newId = uuid()
-                self.data.set(getDataKey(INSTALLATION_ID), newId)
-                return newId
-            })
+    getInstallationId() {
+        const self = this
+        return self.getExistingInstallationId().then(function (installationId) {
+            if (installationId) return installationId
+
+            const newId = uuid()
+            self.data.set(getDataKey(INSTALLATION_ID), newId)
+            return newId
+        })
     }
 
     clearAllProConfigs() {

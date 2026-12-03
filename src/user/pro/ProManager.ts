@@ -96,30 +96,18 @@ export default class ProManager {
             })
     }
 
-    private getHeaders(apiKeyOverride?: string, existingIdOnly = false): any {
-        const self = this
-        return Promise.resolve()
-            .then(function () {
-                if (existingIdOnly) return ''
-                return apiKeyOverride
-                    ? apiKeyOverride
-                    : self.proDataStore.getApiKey()
-            })
-            .then(function (apiKey) {
-                return self.proDataStore
-                    .getInstallationId(!existingIdOnly)
-                    .then(function (installationId) {
-                        const allHeaders = {
-                            'x-caprover-version':
-                                CaptainConstants.configs.version,
-                            'x-installation-id': installationId,
-                        } as any
+    private buildHeaders(installationId: string, apiKey: string) {
+        return {
+            'x-caprover-version': CaptainConstants.configs.version,
+            'x-installation-id': installationId,
+            [API_KEY_HEADER]: apiKey,
+        }
+    }
 
-                        allHeaders[API_KEY_HEADER] = apiKey
-
-                        return allHeaders
-                    })
-            })
+    private async getHeaders(apiKeyOverride?: string) {
+        const apiKey = apiKeyOverride || (await this.proDataStore.getApiKey())
+        const installationId = await this.proDataStore.getInstallationId()
+        return this.buildHeaders(installationId, apiKey)
     }
 
     getState(): Promise<IProFeatures> {
@@ -255,14 +243,15 @@ export default class ProManager {
             event.eventType === CapRoverEventType.ConfigStoreShadowReport
         return Promise.resolve()
             .then(async () => {
-                const headers = await this.getHeaders(undefined, shadowReport)
-                if (shadowReport && !headers['x-installation-id']) return
-                headers[API_KEY_HEADER] = ''
+                const installationId = shadowReport
+                    ? await this.proDataStore.getExistingInstallationId()
+                    : await this.proDataStore.getInstallationId()
+                if (!installationId) return
                 const { data } = await axios({
                     method: 'post',
                     data: { event },
                     url: `${CaptainConstants.configs.analyticsDomain}/api/v1/analytics/event`,
-                    headers,
+                    headers: this.buildHeaders(installationId, ''),
                     timeout: shadowReport ? 5000 : undefined,
                 })
                 if (data.status && data.status !== 100) {
