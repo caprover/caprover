@@ -167,9 +167,8 @@ test('shadow failures never retry authoritative writes and a failed reset disabl
     expect(contents(file)).toEqual({ a: 1, b: 3 })
     expect(writes).toHaveBeenCalledTimes(3)
     expect(takeShadowReport()).toMatchObject({
-        executionErrors: 2,
+        executionErrors: 3,
         resynchronizations: 1,
-        resynchronizationErrors: 1,
     })
 })
 
@@ -220,7 +219,7 @@ test('an unusable shadow from first startup preserves the vanilla migration and 
     expect(fs.readFileSync(file)).toEqual(fs.readFileSync(control.path))
     expect(takeShadowReport()).toMatchObject({
         initializationErrors: 1,
-        resynchronizationErrors: 1,
+        executionErrors: 1,
         sets: 0,
         reads: 0,
     })
@@ -237,7 +236,7 @@ test.each(['symlink', 'hard link'])(
         store.set('verified', 17)
         expect(contents(file)).toEqual({ verified: 17 })
         expect(replay).not.toHaveBeenCalled()
-        expect(takeShadowReport().resynchronizationErrors).toBe(1)
+        expect(takeShadowReport().executionErrors).toBe(2)
     }
 )
 

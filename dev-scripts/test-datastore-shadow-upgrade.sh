@@ -2,8 +2,8 @@
 # Run on a disposable Docker host. Installs a real single-node Swarm.
 set -euo pipefail
 
-if [[ -e /captain || $(docker info --format '{{.Swarm.LocalNodeState}}') != inactive ]]; then
-    echo 'This test requires a fresh Docker host without /captain or a Swarm.' >&2
+if [[ $(docker info --format '{{.Swarm.LocalNodeState}}') != inactive ]]; then
+    echo 'This test requires a fresh Docker host without an existing Swarm.' >&2
     exit 1
 fi
 
@@ -13,6 +13,7 @@ if [[ $# = 0 ]]; then
 else
     docker pull "$candidate"
 fi
+captain_dir=$(mktemp -d)
 initial=$(openssl rand -hex 8)
 saved=$(openssl rand -hex 8)
 updated=$(openssl rand -hex 8)
@@ -20,7 +21,7 @@ ip=$(hostname -I | awk '{print $1}')
 docker run --detach --name stable-installer \
     -e MAIN_NODE_IP_ADDRESS="$ip" -e BY_PASS_PROXY_CHECK=true \
     -e ACCEPTED_TERMS=true -e DEFAULT_PASSWORD="$initial" \
-    -v /var/run/docker.sock:/var/run/docker.sock -v /captain:/captain \
+    -v /var/run/docker.sock:/var/run/docker.sock -e CAPTAIN_BASE_DIRECTORY="$captain_dir" -v "$captain_dir:$captain_dir" \
     caprover/caprover:1.16.1 >/dev/null
 
 api=http://127.0.0.1:3000/api/v2
@@ -44,17 +45,17 @@ change_password() {
 }
 token=$(login "$initial")
 change_password "$token" "$initial" "$saved"
-sudo test ! -e /captain/datastore-shadow
+sudo test ! -e "$captain_dir/datastore-shadow"
 docker service update --detach=false --no-resolve-image --image "$candidate" \
     --env-add CAPROVER_DISABLE_ANALYTICS=true captain-captain
 token=$(login "$saved")
 change_password "$token" "$saved" "$updated"
 
-file=/captain/data/config-captain.json
-shadow=/captain/datastore-shadow/config-captain.json
+file="$captain_dir/data/config-captain.json"
+shadow="$captain_dir/datastore-shadow/config-captain.json"
 sudo cmp --silent "$file" "$shadow"
 test "$(sudo stat -c %a "$shadow")" = 600
-test "$(sudo stat -c %a /captain/datastore-shadow)" = 700
+test "$(sudo stat -c %a "$captain_dir/datastore-shadow")" = 700
 
 docker service update --detach=false --force captain-captain
 login "$updated" >/dev/null

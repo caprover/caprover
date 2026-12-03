@@ -18,7 +18,6 @@ const initialCounters = {
     executionErrors: 0,
     initializationErrors: 0,
     resynchronizations: 0,
-    resynchronizationErrors: 0,
     skippedComparisons: 0,
 }
 let counters = { ...initialCounters }
@@ -134,7 +133,7 @@ export default class ShadowConfigStore extends Configstore {
             counters.resynchronizations++
             warn()
         } catch {
-            counters.resynchronizationErrors++
+            counters.executionErrors++
             this.shadow = undefined
             if (this.directory !== undefined) {
                 try {

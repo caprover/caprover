@@ -280,11 +280,14 @@ export default class ProManager {
             })
             .catch((err) => {
                 if (
-                    event.eventType !==
+                    event.eventType ===
                     CapRoverEventType.ConfigStoreShadowReport
                 ) {
-                    Logger.e(err, 'reportUnAuthAnalyticsEvent failed!')
+                    // Request errors can contain headers or server-provided text.
+                    Logger.w('Datastore shadow report delivery failed.')
+                    return
                 }
+                Logger.e(err, 'reportUnAuthAnalyticsEvent failed!')
             })
     }
 }

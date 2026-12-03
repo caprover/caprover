@@ -12,6 +12,7 @@
         "formatter-write": "prettier --write './src/**/*.ts'",
         "build": "echo 'RECOMPILING' && npx madge --circular --extensions ts ./ && rm -rf ./built && npx tsc && echo 'Build successful'",
         "test": "jest",
+        "test:datastore-upgrade-docker": "bash dev-scripts/test-datastore-shadow-upgrade.sh",
         "test:disk-docker": "node dev-scripts/test-disk-usage-bind-mount.js",
         "test:compose-command-docker": "node dev-scripts/test-compose-command-entrypoint-docker.js"
     },
