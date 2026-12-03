@@ -96,17 +96,18 @@ export default class ProManager {
             })
     }
 
-    private getHeaders(apiKeyOverride?: string): any {
+    private getHeaders(apiKeyOverride?: string, existingIdOnly = false): any {
         const self = this
         return Promise.resolve()
             .then(function () {
+                if (existingIdOnly) return ''
                 return apiKeyOverride
                     ? apiKeyOverride
                     : self.proDataStore.getApiKey()
             })
             .then(function (apiKey) {
                 return self.proDataStore
-                    .getInstallationId()
+                    .getInstallationId(!existingIdOnly)
                     .then(function (installationId) {
                         const allHeaders = {
                             'x-caprover-version':
@@ -250,24 +251,20 @@ export default class ProManager {
     }
 
     reportUnAuthAnalyticsEvent(event: ICapRoverEvent) {
-        const self = this
+        const shadowReport =
+            event.eventType === CapRoverEventType.ConfigStoreShadowReport
         return Promise.resolve()
-            .then(function () {
-                return self.getHeaders()
-            })
-            .then(function (headers) {
+            .then(async () => {
+                const headers = await this.getHeaders(undefined, shadowReport)
+                if (shadowReport && !headers['x-installation-id']) return
                 headers[API_KEY_HEADER] = ''
-                return axios({
+                const { data } = await axios({
                     method: 'post',
                     data: { event },
                     url: `${CaptainConstants.configs.analyticsDomain}/api/v1/analytics/event`,
-                    headers: headers,
+                    headers,
+                    timeout: shadowReport ? 5000 : undefined,
                 })
-            })
-            .then(function (axiosResponse) {
-                return axiosResponse.data // actual HTTP response data
-            })
-            .then(function (data) {
                 if (data.status && data.status !== 100) {
                     throw ApiStatusCodes.createError(
                         ApiStatusCodes.STATUS_ERROR_GENERIC,
@@ -278,16 +275,8 @@ export default class ProManager {
                 if (!data.data) throw new Error('Unexpected Pro API response')
                 return data.data // pulling out data part of CapRover Pro API response
             })
-            .catch((err) => {
-                if (
-                    event.eventType ===
-                    CapRoverEventType.ConfigStoreShadowReport
-                ) {
-                    // Request errors can contain headers or server-provided text.
-                    Logger.w('Datastore shadow report delivery failed.')
-                    return
-                }
-                Logger.e(err, 'reportUnAuthAnalyticsEvent failed!')
+            .catch(() => {
+                Logger.w('Anonymous analytics event delivery failed.')
             })
     }
 }

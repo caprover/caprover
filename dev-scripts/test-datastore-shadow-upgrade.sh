@@ -49,6 +49,8 @@ sudo test ! -e "$captain_dir/datastore-shadow"
 docker service update --detach=false --no-resolve-image --image "$candidate" \
     --env-add CAPROVER_DISABLE_ANALYTICS=true captain-captain
 token=$(login "$saved")
+curl -fs --max-time 120 -H "x-captain-auth: $token" -d 'appName=shadow-smoke' \
+    "$api/user/apps/appDefinitions/register/" | jq -e '.status == 100' >/dev/null
 change_password "$token" "$saved" "$updated"
 
 file="$captain_dir/data/config-captain.json"
@@ -60,3 +62,7 @@ test "$(sudo stat -c %a "$captain_dir/datastore-shadow")" = 700
 docker service update --detach=false --force captain-captain
 login "$updated" >/dev/null
 sudo cmp --silent "$file" "$shadow"
+
+docker service update --detach=false --image caprover/caprover:1.16.1 captain-captain
+login "$updated" >/dev/null
+sudo jq -e '.appDefinitions["shadow-smoke"] != null' "$file" >/dev/null

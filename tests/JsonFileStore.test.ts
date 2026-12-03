@@ -129,21 +129,26 @@ test.each([
 
 test('process death before rename leaves a readable original', () => {
     native.set('old', true)
-    const child = spawnSync(process.execPath, [
-        '--experimental-transform-types',
-        '--disable-warning=ExperimentalWarning',
-        '--input-type=module',
-        '-e',
-        `
+    for (let restart = 0; restart < 4; restart++) {
+        const child = spawnSync(process.execPath, [
+            '--experimental-transform-types',
+            '--disable-warning=ExperimentalWarning',
+            '--input-type=module',
+            '-e',
+            `
         import fs from 'node:fs'
         import {syncBuiltinESMExports} from 'node:module'
         import Store from './src/datastore/JsonFileStore.ts'
         fs.renameSync = () => process.kill(process.pid,'SIGKILL')
         syncBuiltinESMExports()
-        new Store(process.argv[1]).set('old', false)
+        const store = new Store(process.argv[1])
+        store.removeInterruptedWrites()
+        store.set('old', false)
     `,
-        file,
-    ])
-    expect(child.signal).toBe('SIGKILL')
+            file,
+        ])
+        expect(child.signal).toBe('SIGKILL')
+        expect(fs.readdirSync(dir)).toHaveLength(3) // authoritative control, shadow, interrupted temp
+    }
     expect(native.read()).toEqual({ old: true })
 })

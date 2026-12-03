@@ -5,12 +5,16 @@ import Configstore = require('configstore')
 import CaptainConstants from '../src/utils/CaptainConstants'
 import EnvVars from '../src/utils/EnvVars'
 import JsonFileStore from '../src/datastore/JsonFileStore'
-import ShadowConfigStore, {
+import {
+    openConfigStore,
     takeShadowReport,
 } from '../src/datastore/ShadowConfigStore'
 import { runDataStoreMigrations } from '../src/datastore/DataStore'
 import { AnalyticsLogger } from '../src/user/events/emitter/AnalyticsLogger'
 import { CapRoverEventType } from '../src/user/events/ICapRoverEvent'
+import axios, { type InternalAxiosRequestConfig } from 'axios'
+import ProDataStore from '../src/datastore/ProDataStore'
+import FeatureFlags from '../src/user/FeatureFlags'
 import ProManager from '../src/user/pro/ProManager'
 
 let dir: string
@@ -19,7 +23,7 @@ let shadow: string
 const originalBase = CaptainConstants.captainBaseDirectory
 const disabled = EnvVars.CAPROVER_DISABLE_DATASTORE_SHADOW
 const analytics = EnvVars.CAPROVER_DISABLE_ANALYTICS
-const start = () => new ShadowConfigStore('test', file)
+const start = () => openConfigStore('test', file)
 const contents = (name: string) => JSON.parse(fs.readFileSync(name, 'utf8'))
 beforeEach(() => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shadow-store-'))
@@ -104,7 +108,7 @@ test('a wrong reader and destructive shadow mutation leave production results an
     })
 })
 
-test('a failed initial stat skips one read comparison and resynchronizes once', () => {
+test('a failed initial stat stops shadow reads without retrying', () => {
     const store = start()
     store.set('value', false)
     const reads = jest.spyOn(JsonFileStore.prototype, 'get')
@@ -118,10 +122,10 @@ test('a failed initial stat skips one read comparison and resynchronizes once', 
         executionErrors: 1,
         skippedComparisons: 1,
         concurrentChanges: 0,
-        resynchronizations: 1,
+        resynchronizations: 0,
     })
     expect(store.get('value')).toBe(false)
-    expect(takeShadowReport().reads).toBe(1)
+    expect(takeShadowReport().skippedComparisons).toBe(1)
 })
 
 test('a missing authoritative file still permits a read comparison', () => {
@@ -155,7 +159,7 @@ test('shadow failures never retry authoritative writes and a failed reset disabl
         throw new Error('broken')
     })
     store.set('a', 1)
-    expect(contents(shadow)).toEqual({ a: 1 })
+    expect(contents(shadow)).toEqual({})
     jest.spyOn(JsonFileStore.prototype, 'replace').mockImplementation(() => {
         throw new Error('broken reset')
     })
@@ -167,8 +171,8 @@ test('shadow failures never retry authoritative writes and a failed reset disabl
     expect(contents(file)).toEqual({ a: 1, b: 3 })
     expect(writes).toHaveBeenCalledTimes(3)
     expect(takeShadowReport()).toMatchObject({
-        executionErrors: 3,
-        resynchronizations: 1,
+        executionErrors: 1,
+        resynchronizations: 0,
     })
 })
 
@@ -219,7 +223,7 @@ test('an unusable shadow from first startup preserves the vanilla migration and 
     expect(fs.readFileSync(file)).toEqual(fs.readFileSync(control.path))
     expect(takeShadowReport()).toMatchObject({
         initializationErrors: 1,
-        executionErrors: 1,
+        executionErrors: 0,
         sets: 0,
         reads: 0,
     })
@@ -236,7 +240,7 @@ test.each(['symlink', 'hard link'])(
         store.set('verified', 17)
         expect(contents(file)).toEqual({ verified: 17 })
         expect(replay).not.toHaveBeenCalled()
-        expect(takeShadowReport().executionErrors).toBe(2)
+        expect(takeShadowReport().executionErrors).toBe(1)
     }
 )
 
@@ -286,6 +290,71 @@ test.each([
     expect(takeShadowReport().initializationErrors).toBeGreaterThan(0)
 })
 
+test.each(['authoritative', 'shadow'])(
+    'oversized %s disables comparison before shadow parsing or replay',
+    (kind) => {
+        const large = { content: 'x'.repeat(30 * 1024 * 1024) }
+        if (kind === 'shadow') start()
+        fs.writeFileSync(
+            kind === 'shadow' ? shadow : file,
+            JSON.stringify(large)
+        )
+        const store = start()
+        const writes = jest.spyOn(JsonFileStore.prototype, 'replace')
+        store.set('after', 1)
+        expect(store.get('after')).toBe(1)
+        expect(writes).not.toHaveBeenCalled()
+        expect(takeShadowReport()).toMatchObject({
+            initializationErrors: 0,
+            skippedComparisons: 2,
+        })
+    }
+)
+
+test('startup leaves an ambiguous temporary entry alone and stops shadow writes', () => {
+    start()
+    const orphan = path.join(
+        path.dirname(shadow),
+        '.aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee'
+    )
+    fs.symlinkSync(file, orphan)
+    const store = start()
+    store.set('safe', true)
+    expect(fs.lstatSync(orphan).isSymbolicLink()).toBe(true)
+    expect(contents(shadow)).toEqual({})
+    expect(contents(file)).toEqual({ safe: true })
+})
+
+test('slow shadow write trips the breaker for all subsequent operations', () => {
+    const store = start()
+    const sync = fs.fsyncSync
+    const flush = jest.spyOn(fs, 'fsyncSync').mockImplementation((fd) => {
+        if (
+            fs
+                .readlinkSync('/proc/self/fd/' + fd)
+                .includes('/datastore-shadow/')
+        )
+            Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 75)
+        sync(fd)
+    })
+    store.set('first', true)
+    expect(flush).toHaveBeenCalled()
+    const shadowRead = jest.spyOn(JsonFileStore.prototype, 'read')
+    store.set('second', true)
+    expect(store.get('second')).toBe(true)
+    expect(shadowRead).not.toHaveBeenCalled()
+})
+
+test('repeated divergent reads stop resynchronizing after three repairs', () => {
+    const store = start()
+    const reader = jest
+        .spyOn(JsonFileStore.prototype, 'get')
+        .mockReturnValue('wrong')
+    for (let i = 0; i < 12; i++) expect(store.get('missing')).toBeUndefined()
+    expect(reader).toHaveBeenCalledTimes(4)
+    expect(takeShadowReport().resynchronizations).toBe(3)
+})
+
 test('malformed shadow is repaired on restart and disabled mode never opens it', () => {
     start()
     fs.writeFileSync(shadow, 'invalid')
@@ -294,6 +363,7 @@ test('malformed shadow is repaired on restart and disabled mode never opens it',
     fs.rmSync(path.dirname(shadow), { recursive: true })
     EnvVars.CAPROVER_DISABLE_DATASTORE_SHADOW = true
     const store = start()
+    expect(store.constructor).toBe(Configstore)
     store.set('a', false)
     expect(store.get('a')).toBe(false)
     store.delete('a')
@@ -346,4 +416,40 @@ test('reports only numeric counters daily, even when header lookups read the sto
     expect(JSON.stringify(payload)).not.toMatch(/secret|private|sensitive/)
     await jest.advanceTimersByTimeAsync(86400000)
     expect(reportUnAuthAnalyticsEvent).toHaveBeenCalledTimes(2)
+})
+
+test('shadow analytics skips a missing ID and sets a bounded timeout for an existing ID', async () => {
+    const store = start()
+    const pro = new ProManager(new ProDataStore(store), {} as FeatureFlags)
+    const event = {
+        eventType: CapRoverEventType.ConfigStoreShadowReport,
+        eventMetadata: {},
+    }
+    const previous = axios.defaults.adapter
+    const adapter = jest.fn(async (config: InternalAxiosRequestConfig) => ({
+        data: { status: 100, data: {} },
+        status: 200,
+        statusText: 'OK',
+        headers: {},
+        config,
+    }))
+    try {
+        axios.defaults.adapter = adapter
+        await pro.reportUnAuthAnalyticsEvent(event)
+        expect(adapter).not.toHaveBeenCalled()
+        expect(contents(file)).toEqual({})
+        store.set('pro.installationId', 'test-id')
+        await pro.reportUnAuthAnalyticsEvent(event)
+        expect(adapter).toHaveBeenCalledWith(
+            expect.objectContaining({
+                timeout: 5000,
+                headers: expect.objectContaining({
+                    'x-installation-id': 'test-id',
+                    'x-api-key': '',
+                }),
+            })
+        )
+    } finally {
+        axios.defaults.adapter = previous
+    }
 })

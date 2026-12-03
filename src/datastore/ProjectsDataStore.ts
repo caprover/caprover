@@ -1,4 +1,4 @@
-import configstore = require('configstore')
+import type { StoreOperations } from './ShadowConfigStore'
 import ApiStatusCodes from '../api/ApiStatusCodes'
 import { ProjectDefinition } from '../models/ProjectDefinition'
 import Utils from '../utils/Utils'
@@ -25,7 +25,7 @@ function isValidUUID(uuid: string | undefined): boolean {
 
 class ProjectsDataStore {
     constructor(
-        private data: configstore,
+        private data: StoreOperations,
         private appsDataStore: AppsDataStore
     ) {}
 

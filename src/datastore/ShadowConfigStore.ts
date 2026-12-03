@@ -1,11 +1,16 @@
 import Configstore = require('configstore')
 import * as fs from 'node:fs'
 import * as path from 'node:path'
-import { isDeepStrictEqual as equal, types } from 'node:util'
+import { isDeepStrictEqual as equal } from 'node:util'
 import CaptainConstants from '../utils/CaptainConstants'
 import EnvVars from '../utils/EnvVars'
 import Logger from '../utils/Logger'
-import JsonFileStore, { readConfig } from './JsonFileStore'
+import JsonFileStore, {
+    MAX_SHADOW_BYTES,
+    readConfig,
+    canReplay,
+    ShadowLimitError,
+} from './JsonFileStore'
 
 const initialCounters = {
     reads: 0,
@@ -43,34 +48,32 @@ function warn() {
 
 function revision(file: string) {
     const stat = fs.statSync(file, { bigint: true, throwIfNoEntry: false })
+    if (stat && stat.size > BigInt(MAX_SHADOW_BYTES))
+        throw new ShadowLimitError()
     return stat && [stat.dev, stat.ino, stat.ctimeNs, stat.size].join('/')
 }
 
-// CapRover passes plain data. A second serialization of a getter, proxy or
-// custom toJSON could execute application code again, even on a different file.
-function canReplay(value: unknown): boolean {
-    if (value === null || typeof value !== 'object')
-        return typeof value !== 'function'
-    if (types.isProxy(value)) return false
-    const proto = Object.getPrototypeOf(value)
-    if (
-        proto !== Object.prototype &&
-        proto !== Array.prototype &&
-        proto !== null
-    )
-        return false
-    return Object.values(Object.getOwnPropertyDescriptors(value)).every(
-        (descriptor) => 'value' in descriptor && canReplay(descriptor.value)
-    )
+export type StoreOperations = Pick<Configstore, 'get' | 'set' | 'delete'>
+
+export function openConfigStore(
+    id: string,
+    configPath: string
+): StoreOperations {
+    const legacy = new Configstore(id, {}, { configPath })
+    return EnvVars.CAPROVER_DISABLE_DATASTORE_SHADOW
+        ? legacy
+        : new ShadowConfigStore(legacy)
 }
 
-export default class ShadowConfigStore extends Configstore {
+class ShadowConfigStore implements StoreOperations {
+    private resetsRemaining = 3
+    private windowStart = performance.now()
+    private windowWorkMs = 0
     private shadow?: JsonFileStore
     private directory?: number
 
-    constructor(id: string, configPath: string) {
-        super(id, {}, { configPath })
-        if (EnvVars.CAPROVER_DISABLE_DATASTORE_SHADOW) return
+    constructor(private readonly legacy: Configstore) {
+        const started = performance.now()
         try {
             const directory = path.join(
                 CaptainConstants.captainBaseDirectory,
@@ -92,31 +95,38 @@ export default class ShadowConfigStore extends Configstore {
             const file = path.join(
                 '/proc/self/fd',
                 String(this.directory),
-                path.basename(configPath)
+                path.basename(legacy.path)
             )
             const existing = fs.lstatSync(file, { throwIfNoEntry: false })
             this.shadow = new JsonFileStore(file)
             this.checkIsolation()
-            if (!existing) this.shadow.replace(readConfig(this.path))
+            this.shadow.removeInterruptedWrites()
+            if (!existing) this.shadow.replace(readConfig(this.legacy.path))
             else if (
-                !equal(this.shadow.read(), readConfig(this.path)) ||
+                !equal(this.shadow.read(), readConfig(this.legacy.path)) ||
                 (existing.mode & 0o777) !== 0o600
             ) {
                 counters.preExistingDivergence++
                 this.resynchronize()
             }
-        } catch {
-            counters.initializationErrors++
-            this.resynchronize()
+        } catch (error) {
+            if (!(error instanceof ShadowLimitError))
+                counters.initializationErrors++
+            if (error instanceof SyntaxError && this.shadow)
+                this.resynchronize()
+            else this.disable()
         }
+        this.checkElapsed(started)
     }
 
     private checkIsolation() {
-        const data = fs.statSync(path.dirname(this.path))
+        const data = fs.statSync(path.dirname(this.legacy.path))
         const directory = fs.fstatSync(this.directory!)
         if (
             (directory.dev === data.dev && directory.ino === data.ino) ||
-            fs.lstatSync(this.path, { throwIfNoEntry: false })?.isSymbolicLink()
+            fs
+                .lstatSync(this.legacy.path, { throwIfNoEntry: false })
+                ?.isSymbolicLink()
         ) {
             throw new Error('Aliased datastore paths')
         }
@@ -124,73 +134,103 @@ export default class ShadowConfigStore extends Configstore {
 
     private resynchronize() {
         try {
-            if (!this.shadow) throw new Error('Shadow unavailable')
+            if (!this.shadow || this.resetsRemaining-- <= 0) {
+                this.disable()
+                return
+            }
             this.checkIsolation()
-            const current = readConfig(this.path)
+            const current = readConfig(this.legacy.path)
             this.shadow.replace(current)
             if (!equal(current, this.shadow.read()))
                 throw new Error('Shadow reset failed')
             counters.resynchronizations++
             warn()
-        } catch {
-            counters.executionErrors++
-            this.shadow = undefined
-            if (this.directory !== undefined) {
-                try {
-                    fs.closeSync(this.directory)
-                } catch {
-                    /* already unavailable */
-                }
-                this.directory = undefined
-            }
-            warn()
+        } catch (error) {
+            if (!(error instanceof ShadowLimitError)) counters.executionErrors++
+            this.disable()
         }
     }
 
-    private failure() {
-        counters.executionErrors++
-        this.resynchronize()
+    private disable() {
+        this.shadow = undefined
+        if (this.directory !== undefined) {
+            try {
+                fs.closeSync(this.directory)
+            } catch {
+                /* already unavailable */
+            }
+            this.directory = undefined
+        }
+        warn()
+    }
+
+    private checkElapsed(started: number) {
+        if (started - this.windowStart >= 1000) {
+            this.windowStart = started
+            this.windowWorkMs = 0
+        }
+        const elapsed = performance.now() - started
+        this.windowWorkMs += elapsed
+        if (this.shadow && (elapsed > 50 || this.windowWorkMs > 100))
+            this.disable()
+    }
+
+    // Time only the comparison work. A synchronous syscall already in progress
+    // cannot be interrupted; a slow one trips the breaker for subsequent calls.
+    private observe(action: (shadow: JsonFileStore) => void) {
+        if (!this.shadow) return false
+        const started = performance.now()
+        try {
+            action(this.shadow)
+            return true
+        } catch (error) {
+            if (!(error instanceof ShadowLimitError)) counters.executionErrors++
+            this.disable()
+            return false
+        } finally {
+            this.checkElapsed(started)
+        }
     }
 
     get(key: string) {
-        let before
-        if (this.shadow) {
-            try {
-                before = revision(this.path)
-            } catch {
-                counters.skippedComparisons++
-                this.failure()
-                return super.get(key)
-            }
-        }
-        const result = super.get(key)
-        if (this.shadow) {
-            try {
-                const candidate = this.shadow.get(key)
-                if (before !== revision(this.path)) {
-                    counters.concurrentChanges++
-                    counters.skippedComparisons++
-                    this.resynchronize()
-                } else if (equal(result, candidate)) counters.reads++
-                else {
-                    if (equal(readConfig(this.path), this.shadow.read()))
-                        counters.readMismatches++
-                    else counters.preExistingDivergence++
-                    this.resynchronize()
-                }
-            } catch {
-                counters.skippedComparisons++
-                this.failure()
-            }
-        } else if (!EnvVars.CAPROVER_DISABLE_DATASTORE_SHADOW)
+        let before: ReturnType<typeof revision>
+        const ready = this.observe(() => {
+            before = revision(this.legacy.path)
+        })
+        const result = this.legacy.get(key)
+        if (!ready || !this.shadow) {
             counters.skippedComparisons++
+            return result
+        }
+        const compared = this.observe((shadow) => {
+            if (key.length > MAX_SHADOW_BYTES) {
+                counters.skippedComparisons++
+                return
+            }
+            const candidate = shadow.get(key)
+            if (before !== revision(this.legacy.path)) {
+                counters.concurrentChanges++
+                counters.skippedComparisons++
+                this.resynchronize()
+            } else if (equal(result, candidate)) counters.reads++
+            else {
+                if (equal(readConfig(this.legacy.path), shadow.read()))
+                    counters.readMismatches++
+                else counters.preExistingDivergence++
+                this.resynchronize()
+            }
+        })
+        if (!compared) counters.skippedComparisons++
         return result
     }
 
     set(...args: [string, unknown] | [unknown]) {
         return this.mutate(
             'sets',
-            () => (args.length === 1 ? super.set(args[0]) : super.set(...args)),
+            () =>
+                args.length === 1
+                    ? this.legacy.set(args[0])
+                    : this.legacy.set(...args),
             (shadow) => {
                 if (!canReplay(args)) return false
                 shadow.set(...structuredClone(args))
@@ -202,8 +242,9 @@ export default class ShadowConfigStore extends Configstore {
     delete(key: string) {
         return this.mutate(
             'deletes',
-            () => super.delete(key),
+            () => this.legacy.delete(key),
             (shadow) => {
+                if (key.length > MAX_SHADOW_BYTES) return false
                 shadow.delete(key)
                 return true
             }
@@ -215,57 +256,47 @@ export default class ShadowConfigStore extends Configstore {
         authoritative: () => void,
         replay: (store: JsonFileStore) => boolean
     ) {
-        if (!this.shadow) {
-            if (!EnvVars.CAPROVER_DISABLE_DATASTORE_SHADOW)
-                counters.skippedComparisons++
-            return authoritative()
-        }
-
-        let ready = false
-        try {
+        let concurrent = false
+        const ready = this.observe((shadow) => {
             this.checkIsolation()
-            const before = revision(this.path)
-            if (!equal(readConfig(this.path), this.shadow.read())) {
+            const before = revision(this.legacy.path)
+            if (!equal(readConfig(this.legacy.path), shadow.read())) {
                 counters.preExistingDivergence++
                 this.resynchronize()
             }
-            ready = before === revision(this.path)
-            if (!ready) counters.concurrentChanges++
-        } catch {
-            this.failure()
-        }
-
-        // Deliberately outside every shadow try/catch: execute exactly once and
-        // propagate Configstore's exception even when preparation failed.
+            concurrent = before !== revision(this.legacy.path)
+        })
+        // Revisions detect observed races; external writers do not share a lock
+        // with Configstore. A mismatch is evidence to investigate, not proof.
         const result = authoritative()
         if (!ready || !this.shadow) {
             counters.skippedComparisons++
-            if (this.shadow) this.resynchronize()
             return result
         }
-        try {
+        const compared = this.observe((shadow) => {
             this.checkIsolation()
-            const written = revision(this.path)
-            const expected = readConfig(this.path)
-            if (!replay(this.shadow)) {
-                counters.skippedComparisons++
-                this.resynchronize()
-                return result
-            }
-            const actual = this.shadow.read()
-            if (written !== revision(this.path)) {
+            const written = revision(this.legacy.path)
+            if (concurrent) {
                 counters.concurrentChanges++
-                counters.skippedComparisons++
-                this.resynchronize()
-            } else if (equal(expected, actual)) counters[kind]++
-            else {
-                counters.mutationMismatches++
-                this.resynchronize()
+            } else {
+                const expected = readConfig(this.legacy.path)
+                if (replay(shadow)) {
+                    const actual = shadow.read()
+                    if (written === revision(this.legacy.path)) {
+                        if (equal(expected, actual)) counters[kind]++
+                        else {
+                            counters.mutationMismatches++
+                            this.resynchronize()
+                        }
+                        return
+                    }
+                    counters.concurrentChanges++
+                }
             }
-        } catch {
             counters.skippedComparisons++
-            this.failure()
-        }
+            this.resynchronize()
+        })
+        if (!compared) counters.skippedComparisons++
         return result
     }
 }

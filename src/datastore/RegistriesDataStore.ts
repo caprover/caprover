@@ -7,7 +7,7 @@ import {
     IRegistryTypes,
 } from '../models/IRegistryInfo'
 import CaptainEncryptor from '../utils/Encryptor'
-import configstore = require('configstore')
+import type { StoreOperations } from './ShadowConfigStore'
 
 const DOCKER_REGISTRIES = 'dockerRegistries'
 const DEFAULT_DOCKER_REGISTRY_ID = 'defaultDockerRegId'
@@ -16,7 +16,7 @@ class RegistriesDataStore {
     private encryptor: CaptainEncryptor
 
     constructor(
-        private data: configstore,
+        private data: StoreOperations,
         public namepace: string
     ) {}
 
