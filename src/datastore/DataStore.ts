@@ -14,6 +14,7 @@ import CaptainConstants from '../utils/CaptainConstants'
 import CaptainEncryptor from '../utils/Encryptor'
 import Utils from '../utils/Utils'
 import { openConfigStore, StoreOperations } from './ShadowConfigStore'
+import { prepareStartupConfigBackup } from './StartupConfigBackup'
 import AppsDataStore from './AppsDataStore'
 import ProDataStore from './ProDataStore'
 import ProjectsDataStore from './ProjectsDataStore'
@@ -102,6 +103,7 @@ class DataStore {
     private encryptor: CaptainEncryptor
     private namespace: string
     private data: StoreOperations
+    private scheduleBackupCleanup?: () => void
     private appsDataStore: AppsDataStore
     private registriesDataStore: RegistriesDataStore
     proDataStore: ProDataStore
@@ -110,6 +112,10 @@ class DataStore {
     constructor(namespace: string) {
         const configPath = `${CaptainConstants.captainDataDirectory}/config-${namespace}.json`
         validateConfigFile(configPath)
+        this.scheduleBackupCleanup = prepareStartupConfigBackup(
+            configPath,
+            `${CaptainConstants.captainBaseDirectory}/config-${namespace}.pre-upgrade.json`
+        )
 
         const data = openConfigStore(
             `captain-store-${namespace}`, // This value seems to be unused
@@ -128,6 +134,11 @@ class DataStore {
         )
         this.proDataStore = new ProDataStore(this.data)
         this.registriesDataStore = new RegistriesDataStore(this.data, namespace)
+    }
+
+    scheduleStartupBackupCleanup() {
+        this.scheduleBackupCleanup?.()
+        this.scheduleBackupCleanup = undefined
     }
 
     setEncryptionSalt(salt: string) {

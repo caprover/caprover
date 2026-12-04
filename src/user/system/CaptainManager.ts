@@ -270,6 +270,7 @@ class CaptainManager {
             })
             .then(function () {
                 self.inited = true
+                dataStore.scheduleStartupBackupCleanup()
 
                 self.performHealthCheck()
 

@@ -18,6 +18,7 @@ Available as `edge`
 - Security: Use cryptographically secure randomness for generated One-Click App secrets while preserving existing placeholder syntax, character format, and length [PR-282](https://github.com/caprover/caprover-frontend/pull/282)
 - Security: Removed embedded HTTP(S) Git credentials from cloned repository and submodule remote URLs before Docker builds. Build steps that fetch from private Git repositories now require separate authentication. Rotate credentials that may have been included in previously built images [PR-2563](https://github.com/caprover/caprover/pull/2563)
 - Internal: Added datastore shadow validation and anonymous comparison metrics. Configstore remains authoritative; disable shadow mode with `CAPROVER_DISABLE_DATASTORE_SHADOW=true` [PR-2576](https://github.com/caprover/caprover/pull/2576)
+- Improved: Preserve a configuration backup until CapRover has run for 10 minutes after startup.
 
 ## [1.16.1] - 2026-11-18
 
