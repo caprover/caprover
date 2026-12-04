@@ -833,6 +833,11 @@ export default class BackupManager {
                                     file: tarFilePath,
                                     cwd: RAW,
                                     mode: 0o600,
+                                    onwarn: (code, message) => {
+                                        if (code === 'TAR_ENTRY_ERROR') {
+                                            throw new Error(message)
+                                        }
+                                    },
                                 },
                                 ['./']
                             )

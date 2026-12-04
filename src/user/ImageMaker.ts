@@ -511,25 +511,15 @@ export default class ImageMaker {
             return Promise.resolve()
                 .then(function () {
                     resolveBuildPath(originalDirectory, dir)
-                    return fs.pathExists(
-                        resolveBuildPath(
-                            originalDirectory,
-                            captainDefinitionPossiblePath
+                    return fs
+                        .statSync(
+                            resolveBuildPath(
+                                originalDirectory,
+                                captainDefinitionPossiblePath
+                            ),
+                            { throwIfNoEntry: false }
                         )
-                    )
-                })
-                .then(function (exits) {
-                    return (
-                        !!exits &&
-                        fs
-                            .statSync(
-                                resolveBuildPath(
-                                    originalDirectory,
-                                    captainDefinitionPossiblePath
-                                )
-                            )
-                            .isFile()
-                    )
+                        ?.isFile()
                 })
                 .then(function (captainDefinitionExists) {
                     if (captainDefinitionExists) return true
@@ -537,44 +527,29 @@ export default class ImageMaker {
                     // Falling back to plain Dockerfile, check if it exists!
 
                     const dockerfilePossiblePath = path.join(dir, DOCKER_FILE)
-                    return fs
-                        .pathExists(
+                    const dockerfileExists = fs
+                        .statSync(
                             resolveBuildPath(
                                 originalDirectory,
                                 dockerfilePossiblePath
-                            )
+                            ),
+                            { throwIfNoEntry: false }
                         )
-                        .then(function (exits) {
-                            return (
-                                !!exits &&
-                                fs
-                                    .statSync(
-                                        resolveBuildPath(
-                                            originalDirectory,
-                                            dockerfilePossiblePath
-                                        )
-                                    )
-                                    .isFile()
-                            )
-                        })
-                        .then(function (dockerfileExists) {
-                            if (!dockerfileExists) return false
+                        ?.isFile()
+                    if (!dockerfileExists) return false
 
-                            const captainDefinitionDefault: ICaptainDefinition =
-                                {
-                                    schemaVersion: 2,
-                                    dockerfilePath: `./${DOCKER_FILE}`,
-                                }
+                    const captainDefinitionDefault: ICaptainDefinition = {
+                        schemaVersion: 2,
+                        dockerfilePath: `./${DOCKER_FILE}`,
+                    }
 
-                            return writeBuildFile(
-                                originalDirectory,
-                                captainDefinitionPossiblePath,
-                                JSON.stringify(captainDefinitionDefault)
-                            )
-                                .then(function () {
-                                    return true
-                                })
-                        })
+                    return writeBuildFile(
+                        originalDirectory,
+                        captainDefinitionPossiblePath,
+                        JSON.stringify(captainDefinitionDefault)
+                    ).then(function () {
+                        return true
+                    })
                 })
         }
 

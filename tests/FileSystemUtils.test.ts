@@ -41,9 +41,18 @@ describe('build filesystem helpers', () => {
         const link = path.join(directory, 'linked-definition')
         await fs.writeFile(file, 'first')
         await fs.symlink('definition', link)
-        expect(resolveBuildPath(directory, link)).toBe(file)
+        expect(resolveBuildPath(directory, link)).toBe(
+            await fs.realpath(file)
+        )
         await writeBuildFile(directory, link, 'second')
         expect(await fs.readFile(file, 'utf8')).toBe('second')
         expect((await fs.lstat(link)).isSymbolicLink()).toBe(true)
+    })
+    test('rejects paths outside the selected workspace', async () => {
+        const workspace = path.join(directory, 'workspace')
+        await ensurePrivateDirectory(workspace)
+        expect(() =>
+            resolveBuildPath(workspace, path.join(directory, 'definition'))
+        ).toThrow()
     })
 })
