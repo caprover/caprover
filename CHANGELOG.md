@@ -22,7 +22,7 @@ Available as `edge`
 
 ## [1.16.2] - 2026-12-03
 
-- Security improvements.
+- Security: Strengthened archive processing and access controls for temporary files used during application deployments, backups, and restores.
 
 ## [1.16.1] - 2026-11-18
 
