@@ -26,6 +26,8 @@ const analytics = EnvVars.CAPROVER_DISABLE_ANALYTICS
 const start = () => openConfigStore('test', file)
 const contents = (name: string) => JSON.parse(fs.readFileSync(name, 'utf8'))
 beforeEach(() => {
+    // Functional assertions should not depend on CI disk or CPU contention.
+    jest.spyOn(performance, 'now').mockReturnValue(0)
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shadow-store-'))
     CaptainConstants.captainBaseDirectory = dir
     file = path.join(dir, 'data/config-captain.json')
@@ -326,6 +328,8 @@ test('startup leaves an ambiguous temporary entry alone and stops shadow writes'
 })
 
 test('slow shadow write trips the breaker for all subsequent operations', () => {
+    let now = 0
+    jest.spyOn(performance, 'now').mockImplementation(() => now)
     const store = start()
     const sync = fs.fsyncSync
     const flush = jest.spyOn(fs, 'fsyncSync').mockImplementation((fd) => {
@@ -334,7 +338,7 @@ test('slow shadow write trips the breaker for all subsequent operations', () => 
                 .readlinkSync('/proc/self/fd/' + fd)
                 .includes('/datastore-shadow/')
         )
-            Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 75)
+            now += 75
         sync(fd)
     })
     store.set('first', true)

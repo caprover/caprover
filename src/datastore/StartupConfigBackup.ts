@@ -3,6 +3,34 @@ import Logger from '../utils/Logger'
 
 const CLEANUP_DELAY = 10 * 60 * 1000
 
+function copyPrivateFile(sourcePath: string, destinationPath: string) {
+    const source = fs.openSync(sourcePath, 'r')
+    try {
+        const destination = fs.openSync(destinationPath, 'wx', 0o600)
+        try {
+            const buffer = Buffer.alloc(64 * 1024)
+            let bytesRead: number
+            while ((bytesRead = fs.readSync(source, buffer)) > 0) {
+                let offset = 0
+                while (offset < bytesRead) {
+                    const written = fs.writeSync(
+                        destination,
+                        buffer,
+                        offset,
+                        bytesRead - offset
+                    )
+                    if (written === 0) throw new Error('Incomplete backup write')
+                    offset += written
+                }
+            }
+        } finally {
+            fs.closeSync(destination)
+        }
+    } finally {
+        fs.closeSync(source)
+    }
+}
+
 // Preserve the first snapshot across failed startups. The temporary path is
 // fixed too, so even a crash during copying cannot accumulate backup files.
 export function prepareStartupConfigBackup(
@@ -19,10 +47,7 @@ export function prepareStartupConfigBackup(
 
         if (!fs.lstatSync(backupPath, { throwIfNoEntry: false })) {
             try {
-                fs.writeFileSync(tempPath, fs.readFileSync(configPath), {
-                    flag: 'wx',
-                    mode: 0o600,
-                })
+                copyPrivateFile(configPath, tempPath)
                 // Publish the complete copy atomically without overwriting an
                 // existing recovery file.
                 fs.linkSync(tempPath, backupPath)

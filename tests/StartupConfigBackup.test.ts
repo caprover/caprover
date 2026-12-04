@@ -43,6 +43,25 @@ describe('Startup config backup', () => {
         expect(fs.readFileSync(configPath, 'utf8')).toBe('{"changed":true}')
     })
 
+    test('copies large files in bounded chunks with private permissions', () => {
+        const large = Buffer.alloc(200 * 1024, 42)
+        fs.writeFileSync(configPath, large)
+        fs.chmodSync(configPath, 0o644)
+        const read = jest.spyOn(fs, 'readSync')
+        expect(
+            prepareStartupConfigBackup(configPath, backupPath)
+        ).toBeDefined()
+        expect(read.mock.calls.length).toBeGreaterThan(1)
+        expect(
+            read.mock.calls.every(
+                (call) => (call[1] as Buffer).length <= 64 * 1024
+            )
+        ).toBe(true)
+        read.mockRestore()
+        expect(fs.readFileSync(backupPath)).toEqual(large)
+        expect(fs.statSync(backupPath).mode & 0o777).toBe(0o600)
+    })
+
     test('restarts preserve the original snapshot and restart the timer', () => {
         for (let i = 0; i < 12; i++) {
             const scheduleCleanup = prepareStartupConfigBackup(
