@@ -14,7 +14,7 @@ describe('Startup config backup', () => {
     beforeEach(() => {
         dir = fs.mkdtempSync(path.join(os.tmpdir(), 'startup-backup-'))
         configPath = path.join(dir, 'config-captain.json')
-        backupPath = path.join(dir, 'config-captain.pre-upgrade.json')
+        backupPath = path.join(dir, 'config-captain.pre-startup.json.tmp')
         fs.writeFileSync(configPath, original)
         jest.useFakeTimers()
     })
@@ -29,7 +29,7 @@ describe('Startup config backup', () => {
         const scheduleCleanup = prepareStartupConfigBackup(configPath, backupPath)
         expect(fs.readFileSync(backupPath, 'utf8')).toBe(original)
         expect(fs.statSync(backupPath).mode & 0o777).toBe(0o600)
-        expect(fs.existsSync(backupPath + '.tmp')).toBe(false)
+        expect(fs.existsSync(backupPath + '.partial')).toBe(false)
 
         fs.writeFileSync(configPath, '{"changed":true}')
         jest.advanceTimersByTime(delay * 2)
@@ -75,7 +75,10 @@ describe('Startup config backup', () => {
             expect(fs.readFileSync(backupPath, 'utf8')).toBe(original)
         }
         expect(fs.readdirSync(dir).sort()).toEqual(
-            ['config-captain.json', 'config-captain.pre-upgrade.json'].sort()
+            [
+                'config-captain.json',
+                'config-captain.pre-startup.json.tmp',
+            ].sort()
         )
         prepareStartupConfigBackup(configPath, backupPath)!()
         jest.advanceTimersByTime(delay)
@@ -97,10 +100,10 @@ describe('Startup config backup', () => {
     })
 
     test('recovers from a crash leaving a partial temporary file', () => {
-        fs.writeFileSync(backupPath + '.tmp', 'partial')
+        fs.writeFileSync(backupPath + '.partial', 'partial')
         prepareStartupConfigBackup(configPath, backupPath)
         expect(fs.readFileSync(backupPath, 'utf8')).toBe(original)
-        expect(fs.existsSync(backupPath + '.tmp')).toBe(false)
+        expect(fs.existsSync(backupPath + '.partial')).toBe(false)
     })
 
     test('a failed backup does not alter the live config or publish a partial file', () => {
@@ -111,7 +114,7 @@ describe('Startup config backup', () => {
         expect(prepareStartupConfigBackup(configPath, backupPath)).toBeUndefined()
         expect(fs.readFileSync(configPath, 'utf8')).toBe(original)
         expect(fs.existsSync(backupPath)).toBe(false)
-        expect(fs.existsSync(backupPath + '.tmp')).toBe(false)
+        expect(fs.existsSync(backupPath + '.partial')).toBe(false)
         expect(log).toHaveBeenCalled()
     })
 

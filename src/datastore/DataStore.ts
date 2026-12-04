@@ -114,7 +114,7 @@ class DataStore {
         validateConfigFile(configPath)
         this.scheduleBackupCleanup = prepareStartupConfigBackup(
             configPath,
-            `${CaptainConstants.captainBaseDirectory}/config-${namespace}.pre-upgrade.json`
+            `${CaptainConstants.captainBaseDirectory}/config-${namespace}.pre-startup.json.tmp`
         )
 
         const data = openConfigStore(

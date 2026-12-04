@@ -44,7 +44,7 @@ export function prepareStartupConfigBackup(
             return
         }
 
-        const tempPath = backupPath + '.tmp'
+        const tempPath = backupPath + '.partial'
         fs.rmSync(tempPath, { force: true })
 
         if (!fs.lstatSync(backupPath, { throwIfNoEntry: false })) {
