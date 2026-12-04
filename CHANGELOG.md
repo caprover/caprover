@@ -20,6 +20,10 @@ Available as `edge`
 - Internal: Added datastore shadow validation and anonymous comparison metrics. Configstore remains authoritative; disable shadow mode with `CAPROVER_DISABLE_DATASTORE_SHADOW=true` [PR-2576](https://github.com/caprover/caprover/pull/2576)
 - Improved: Preserve a configuration backup until CapRover has run for 10 minutes after startup.
 
+## [1.16.2] - 2026-12-03
+
+- Security improvements.
+
 ## [1.16.1] - 2026-11-18
 
 - Security: Upgrade NGINX to 1.31.9 to address CVE-2026-123007 and CVE-2026-123633
