@@ -880,27 +880,27 @@ export default class BackupManager {
                         }/${namespace}/caprover-backup-${`${formatBackupDate(
                             now
                         )}-${now.getTime()}`}${`-ip-${mainIP}${hostSegment}.tar`}`
-                        return ensurePrivateDirectory(path.dirname(newName)).then(
-                            function () {
-                                fs.moveSync(tarFilePath, newName)
-                                fs.chmodSync(newName, 0o600)
+                        return ensurePrivateDirectory(
+                            path.dirname(newName)
+                        ).then(function () {
+                            fs.moveSync(tarFilePath, newName)
+                            fs.chmodSync(newName, 0o600)
 
-                                setTimeout(
-                                    () => {
-                                        try {
-                                            fs.removeSync(newName)
-                                        } catch (err) {
-                                            // nom nom
-                                        }
-                                    },
-                                    1000 * 3600 * 2
-                                )
+                            setTimeout(
+                                () => {
+                                    try {
+                                        fs.removeSync(newName)
+                                    } catch (err) {
+                                        // nom nom
+                                    }
+                                },
+                                1000 * 3600 * 2
+                            )
 
-                                return Authenticator.getAuthenticator(
-                                    namespace
-                                ).getDownloadToken(path.basename(newName))
-                            }
-                        )
+                            return Authenticator.getAuthenticator(
+                                namespace
+                            ).getDownloadToken(path.basename(newName))
+                        })
                     })
                     .then(function (token) {
                         return self

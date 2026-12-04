@@ -371,10 +371,9 @@ export default class ImageMaker {
                             captainDefinitionRelativeFilePath
                         ),
                         captainDefinitionContentSource.captainDefinitionContent
-                    )
-                        .then(function () {
-                            return captainDefinitionContentSource.gitHash
-                        })
+                    ).then(function () {
+                        return captainDefinitionContentSource.gitHash
+                    })
                 }
                 // we should never get here!
                 throw new Error('Source is unknown!')
