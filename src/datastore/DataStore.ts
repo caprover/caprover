@@ -1,7 +1,6 @@
 /**
  * Created by kasra on 27/06/17.
  */
-import Configstore = require('configstore')
 import fs = require('fs-extra')
 import { IAppDefSaved } from '../models/AppDefinition'
 import {
@@ -14,6 +13,7 @@ import { NetDataInfo } from '../models/NetDataInfo'
 import CaptainConstants from '../utils/CaptainConstants'
 import CaptainEncryptor from '../utils/Encryptor'
 import Utils from '../utils/Utils'
+import { openConfigStore, StoreOperations } from './ShadowConfigStore'
 import AppsDataStore from './AppsDataStore'
 import ProDataStore from './ProDataStore'
 import ProjectsDataStore from './ProjectsDataStore'
@@ -79,7 +79,7 @@ const DEFAULT_NGINX_CONFIG_FOR_APP = fs
     .readFileSync(DEFAULT_NGINX_CONFIG_FOR_APP_PATH)
     .toString()
 
-export function runDataStoreMigrations(data: Configstore) {
+export function runDataStoreMigrations(data: StoreOperations) {
     const schemaVersion = data.get('schemaVersion') as number | undefined
 
     if (schemaVersion && schemaVersion >= 2) {
@@ -101,7 +101,7 @@ export function runDataStoreMigrations(data: Configstore) {
 class DataStore {
     private encryptor: CaptainEncryptor
     private namespace: string
-    private data: Configstore
+    private data: StoreOperations
     private appsDataStore: AppsDataStore
     private registriesDataStore: RegistriesDataStore
     proDataStore: ProDataStore
@@ -111,12 +111,9 @@ class DataStore {
         const configPath = `${CaptainConstants.captainDataDirectory}/config-${namespace}.json`
         validateConfigFile(configPath)
 
-        const data = new Configstore(
+        const data = openConfigStore(
             `captain-store-${namespace}`, // This value seems to be unused
-            {},
-            {
-                configPath,
-            }
+            configPath
         )
 
         runDataStoreMigrations(data)

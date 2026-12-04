@@ -27,3 +27,7 @@ jobs:
               run: npm run test:disk-docker
             - name: Verify Compose command and entrypoint behavior in Docker Swarm
               run: npm run test:compose-command-docker -- --ephemeral-swarm
+            - name: Verify the datastore across a stable-to-candidate Swarm upgrade
+              if: github.event_name == 'pull_request'
+              timeout-minutes: 20
+              run: npm run test:datastore-upgrade-docker

@@ -68,6 +68,9 @@ export default {
 
     FORCE_ENABLE_PRO: process.env.FORCE_ENABLE_PRO,
 
+    CAPROVER_DISABLE_DATASTORE_SHADOW:
+        process.env.CAPROVER_DISABLE_DATASTORE_SHADOW === 'true',
+
     CAPROVER_DISABLE_ANALYTICS:
         !!process.env.CAPROVER_DISABLE_ANALYTICS || !!process.env.DO_NOT_TRACK,
 

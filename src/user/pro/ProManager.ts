@@ -11,6 +11,8 @@ import { CapRoverEventType, ICapRoverEvent } from './../events/ICapRoverEvent'
 type API_METHOD = 'post' | 'get'
 
 const API_KEY_HEADER = 'x-api-key'
+// Analytics accepts UUIDv4 only. Group missing IDs without persisting a new ID.
+const UNKNOWN_SHADOW_ID = '00000000-0000-4000-8000-000000000000'
 
 export default class ProManager {
     private static activeApiIndex = Math.floor(Math.random() * 2)
@@ -96,29 +98,18 @@ export default class ProManager {
             })
     }
 
-    private getHeaders(apiKeyOverride?: string): any {
-        const self = this
-        return Promise.resolve()
-            .then(function () {
-                return apiKeyOverride
-                    ? apiKeyOverride
-                    : self.proDataStore.getApiKey()
-            })
-            .then(function (apiKey) {
-                return self.proDataStore
-                    .getInstallationId()
-                    .then(function (installationId) {
-                        const allHeaders = {
-                            'x-caprover-version':
-                                CaptainConstants.configs.version,
-                            'x-installation-id': installationId,
-                        } as any
+    private buildHeaders(installationId: string, apiKey: string) {
+        return {
+            'x-caprover-version': CaptainConstants.configs.version,
+            'x-installation-id': installationId,
+            [API_KEY_HEADER]: apiKey,
+        }
+    }
 
-                        allHeaders[API_KEY_HEADER] = apiKey
-
-                        return allHeaders
-                    })
-            })
+    private async getHeaders(apiKeyOverride?: string) {
+        const apiKey = apiKeyOverride || (await this.proDataStore.getApiKey())
+        const installationId = await this.proDataStore.getInstallationId()
+        return this.buildHeaders(installationId, apiKey)
     }
 
     getState(): Promise<IProFeatures> {
@@ -240,6 +231,7 @@ export default class ProManager {
             case CapRoverEventType.AppBuildSuccessful:
                 return true
 
+            case CapRoverEventType.ConfigStoreShadowReport:
             case CapRoverEventType.InstanceStarted:
             case CapRoverEventType.OneClickAppDetailsFetched:
             case CapRoverEventType.OneClickAppListFetched:
@@ -249,24 +241,21 @@ export default class ProManager {
     }
 
     reportUnAuthAnalyticsEvent(event: ICapRoverEvent) {
-        const self = this
+        const shadowReport =
+            event.eventType === CapRoverEventType.ConfigStoreShadowReport
         return Promise.resolve()
-            .then(function () {
-                return self.getHeaders()
-            })
-            .then(function (headers) {
-                headers[API_KEY_HEADER] = ''
-                return axios({
+            .then(async () => {
+                const installationId = shadowReport
+                    ? (await this.proDataStore.getExistingInstallationId()) ||
+                      UNKNOWN_SHADOW_ID
+                    : await this.proDataStore.getInstallationId()
+                const { data } = await axios({
                     method: 'post',
                     data: { event },
                     url: `${CaptainConstants.configs.analyticsDomain}/api/v1/analytics/event`,
-                    headers: headers,
+                    headers: this.buildHeaders(installationId, ''),
+                    timeout: shadowReport ? 5000 : undefined,
                 })
-            })
-            .then(function (axiosResponse) {
-                return axiosResponse.data // actual HTTP response data
-            })
-            .then(function (data) {
                 if (data.status && data.status !== 100) {
                     throw ApiStatusCodes.createError(
                         ApiStatusCodes.STATUS_ERROR_GENERIC,
@@ -277,8 +266,8 @@ export default class ProManager {
                 if (!data.data) throw new Error('Unexpected Pro API response')
                 return data.data // pulling out data part of CapRover Pro API response
             })
-            .catch((err) => {
-                Logger.e(err, 'reportUnAuthAnalyticsEvent failed!')
+            .catch(() => {
+                Logger.w('Anonymous analytics event delivery failed.')
             })
     }
 }
