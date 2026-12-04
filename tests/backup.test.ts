@@ -202,6 +202,30 @@ function backupTests() {
             await bk.checkAndPrepareRestoration()
 
             expect(
+                (await lstat(CaptainConstants.restoreDirectoryPath)).mode & 0o777
+            ).toBe(0o700)
+            expect(
+                (
+                    await lstat(
+                        join(
+                            CaptainConstants.restoreDirectoryPath,
+                            'meta/backup.json'
+                        )
+                    )
+                ).mode & 0o777
+            ).toBe(0o600)
+            expect(
+                (
+                    await lstat(
+                        join(
+                            CaptainConstants.restoreDirectoryPath,
+                            'restore-instructions.json'
+                        )
+                    )
+                ).mode & 0o777
+            ).toBe(0o600)
+
+            expect(
                 await pathExists(
                     `${CaptainConstants.restoreDirectoryPath}/data/config-captain.json`
                 )
