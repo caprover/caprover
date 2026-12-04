@@ -4,6 +4,10 @@ Available as `edge`
 
 - TBD
 
+## [1.16.2] - 2026-12-03
+
+- Improved filesystem handling during backups, restoration, and application deployments.
+
 ## [1.16.1] - 2026-11-18
 
 - Security: Upgrade NGINX to 1.31.9 to address CVE-2026-123007 and CVE-2026-123633

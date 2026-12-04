@@ -12,6 +12,7 @@ import { IHashMapGeneric } from '../../models/ICacheGeneric'
 import { ServerDockerInfo } from '../../models/ServerDockerInfo'
 import CaptainConstants from '../../utils/CaptainConstants'
 import { formatBackupDate } from '../../utils/DateUtils'
+import { ensurePrivateDirectory } from '../../utils/FileSystemUtils'
 import Logger from '../../utils/Logger'
 import Utils from '../../utils/Utils'
 import Authenticator from '../Authenticator'
@@ -33,6 +34,26 @@ export interface IBackupCallbacks {
 }
 
 const BACKUP_META_DATA_ABS_PATH = `${CaptainConstants.restoreDirectoryPath}/meta/${BACKUP_JSON}`
+
+async function restrictFilePermissions(filePath: string): Promise<void> {
+    const stats = await fs.lstat(filePath)
+    if (!stats.isFile() || stats.nlink > 1) {
+        throw new Error('Expected an independent regular file')
+    }
+    await fs.chmod(filePath, 0o600)
+}
+
+async function restrictRestorationFiles(): Promise<void> {
+    await ensurePrivateDirectory(CaptainConstants.restoreDirectoryPath)
+    for (const filePath of [
+        BACKUP_META_DATA_ABS_PATH,
+        RESTORE_INSTRUCTIONS_ABS_PATH,
+    ]) {
+        if (fs.lstatSync(filePath, { throwIfNoEntry: false })) {
+            await restrictFilePermissions(filePath)
+        }
+    }
+}
 
 export function copyCaptainDataForBackup(
     sourceDirectory: string,
@@ -280,7 +301,7 @@ export default class BackupManager {
 
                 Logger.d('Running phase-2 of restoration...')
 
-                return Promise.resolve() //
+                return restrictRestorationFiles() //
                     .then(function () {
                         return fs.readJson(BACKUP_META_DATA_ABS_PATH)
                     })
@@ -288,7 +309,7 @@ export default class BackupManager {
                         const restoringSalt = data.salt
                         if (restoringSalt !== captainSalt) {
                             throw new Error(
-                                `Salt does not match the restoration data: ${captainSalt} vs  ${restoringSalt}`
+                                'Salt does not match the restoration data'
                             )
                         }
 
@@ -312,12 +333,18 @@ export default class BackupManager {
             .then(function () {
                 let promise = Promise.resolve()
 
+                if (fs.pathExistsSync(CaptainConstants.restoreDirectoryPath)) {
+                    promise = restrictRestorationFiles()
+                }
+
                 if (fs.pathExistsSync(CaptainConstants.restoreTarFilePath)) {
                     Logger.d(
                         'Backup file found! Starting restoration process...'
                     )
-                    promise = self
-                        .extractBackupContentAndRemoveTar() //
+                    promise = promise
+                        .then(function () {
+                            return self.extractBackupContentAndRemoveTar()
+                        }) //
                         .then(function () {
                             Logger.d('Restoration content are extracted.')
                             return self.createRestorationInstructionFile()
@@ -573,7 +600,8 @@ export default class BackupManager {
                                 ),
                                 undefined,
                                 2
-                            )
+                            ),
+                            { mode: 0o600 }
                         )
                     })
             })
@@ -631,15 +659,23 @@ export default class BackupManager {
         if (!fs.statSync(CaptainConstants.restoreTarFilePath).isFile())
             throw new Error('restore tar file is not a file!!')
 
-        return Promise.resolve() //
+        return restrictFilePermissions(CaptainConstants.restoreTarFilePath)
             .then(function () {
-                return fs.ensureDir(CaptainConstants.restoreDirectoryPath)
+                return ensurePrivateDirectory(
+                    CaptainConstants.restoreDirectoryPath
+                )
             })
             .then(function () {
                 return tar
                     .extract({
                         file: CaptainConstants.restoreTarFilePath,
                         cwd: CaptainConstants.restoreDirectoryPath,
+                        // The staging directory is managed by CapRover.
+                        filter: (entryPath) =>
+                            path.posix.resolve('/', entryPath) !== '/',
+                    })
+                    .then(function () {
+                        return restrictRestorationFiles()
                     })
                     .then(function () {
                         return self.normalizeMalformedBackupDataLayoutIfNeeded()
@@ -753,7 +789,11 @@ export default class BackupManager {
                         return self.deleteBackupDirectoryIfExists()
                     })
                     .then(function () {
-                        return fs.ensureDir(RAW)
+                        return ensurePrivateDirectory(
+                            CaptainConstants.captainRootDirectoryBackup
+                        ).then(function () {
+                            return fs.ensureDir(RAW, { mode: 0o700 })
+                        })
                     })
                     .then(function () {
                         Logger.d(`Copying data to ${RAW}`)
@@ -792,6 +832,7 @@ export default class BackupManager {
                                 {
                                     file: tarFilePath,
                                     cwd: RAW,
+                                    mode: 0o600,
                                 },
                                 ['./']
                             )
@@ -834,22 +875,27 @@ export default class BackupManager {
                         }/${namespace}/caprover-backup-${`${formatBackupDate(
                             now
                         )}-${now.getTime()}`}${`-ip-${mainIP}${hostSegment}.tar`}`
-                        fs.moveSync(tarFilePath, newName)
+                        return ensurePrivateDirectory(path.dirname(newName)).then(
+                            function () {
+                                fs.moveSync(tarFilePath, newName)
+                                fs.chmodSync(newName, 0o600)
 
-                        setTimeout(
-                            () => {
-                                try {
-                                    fs.removeSync(newName)
-                                } catch (err) {
-                                    // nom nom
-                                }
-                            },
-                            1000 * 3600 * 2
+                                setTimeout(
+                                    () => {
+                                        try {
+                                            fs.removeSync(newName)
+                                        } catch (err) {
+                                            // nom nom
+                                        }
+                                    },
+                                    1000 * 3600 * 2
+                                )
+
+                                return Authenticator.getAuthenticator(
+                                    namespace
+                                ).getDownloadToken(path.basename(newName))
+                            }
                         )
-
-                        return Authenticator.getAuthenticator(
-                            namespace
-                        ).getDownloadToken(path.basename(newName))
                     })
                     .then(function (token) {
                         return self
@@ -869,7 +915,7 @@ export default class BackupManager {
     }
 
     saveMetaFile(absPath: string, metaData: BackupMeta) {
-        return fs.outputJson(absPath, metaData)
+        return fs.outputJson(absPath, metaData, { mode: 0o600 })
     }
 
     deleteBackupDirectoryIfExists() {

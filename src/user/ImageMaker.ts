@@ -47,6 +47,11 @@ import { ICaptainDefinition } from '../models/ICaptainDefinition'
 import { IImageSource } from '../models/IImageSource'
 import { AnyError } from '../models/OtherTypes'
 import CaptainConstants from '../utils/CaptainConstants'
+import {
+    ensurePrivateDirectory,
+    resolveBuildPath,
+    writeBuildFile,
+} from '../utils/FileSystemUtils'
 import GitHelper from '../utils/GitHelper'
 import BuildLog from './BuildLog'
 import DockerRegistryHelper from './DockerRegistryHelper'
@@ -117,7 +122,7 @@ export default class ImageMaker {
         }`
         let fullImageName = '' // repo.domain.com:998/username/reponame:8
 
-        return Promise.resolve() //
+        return ensurePrivateDirectory(baseDir)
             .then(function () {
                 return self.extractContentIntoDestDirectory(
                     imageSource,
@@ -126,6 +131,9 @@ export default class ImageMaker {
                 )
             })
             .then(function (gitHashFromImageSource) {
+                if (!fs.lstatSync(rawDir).isDirectory()) {
+                    throw new Error('Expected a source directory')
+                }
                 gitHash = gitHashFromImageSource
 
                 const includesGitCommitEnvVar = envVars.find(
@@ -149,7 +157,9 @@ export default class ImageMaker {
             })
             .then(function (captainDefinitionAbsolutePath) {
                 return self
-                    .getCaptainDefinition(captainDefinitionAbsolutePath)
+                    .getCaptainDefinition(
+                        resolveBuildPath(rawDir, captainDefinitionAbsolutePath)
+                    )
                     .then(function (captainDefinition) {
                         if (captainDefinition.imageName) {
                             logs.log(
@@ -183,6 +193,7 @@ export default class ImageMaker {
                         return self.getBuildPushAndReturnImageName(
                             captainDefinition,
                             path.dirname(captainDefinitionAbsolutePath),
+                            rawDir,
                             tarFilePath,
                             baseImageNameWithoutVerAndReg,
                             appName,
@@ -245,6 +256,7 @@ export default class ImageMaker {
     private getBuildPushAndReturnImageName(
         captainDefinition: ICaptainDefinition,
         correctedDirProvided: string,
+        rawDir: string,
         tarFilePath: string,
         baseImageNameWithoutVersionAndReg: string,
         appName: string,
@@ -257,11 +269,12 @@ export default class ImageMaker {
                 return self
                     .convertCaptainDefinitionToDockerfile(
                         captainDefinition,
-                        correctedDirProvided
+                        correctedDirProvided,
+                        rawDir
                     )
                     .then(function () {
                         return self.convertContentOfDirectoryIntoTar(
-                            correctedDirProvided,
+                            resolveBuildPath(rawDir, correctedDirProvided),
                             tarFilePath
                         )
                     })
@@ -351,14 +364,14 @@ export default class ImageMaker {
                 const captainDefinitionContentSource =
                     source.captainDefinitionContentSource
                 if (captainDefinitionContentSource) {
-                    return fs
-                        .outputFile(
-                            path.join(
-                                destDirectory,
-                                captainDefinitionRelativeFilePath
-                            ),
-                            captainDefinitionContentSource.captainDefinitionContent
-                        )
+                    return writeBuildFile(
+                        destDirectory,
+                        path.join(
+                            destDirectory,
+                            captainDefinitionRelativeFilePath
+                        ),
+                        captainDefinitionContentSource.captainDefinitionContent
+                    )
                         .then(function () {
                             return captainDefinitionContentSource.gitHash
                         })
@@ -432,7 +445,8 @@ export default class ImageMaker {
 
     private convertCaptainDefinitionToDockerfile(
         captainDefinition: ICaptainDefinition,
-        directoryWithCaptainDefinition: string
+        directoryWithCaptainDefinition: string,
+        rawDir: string
     ) {
         return Promise.resolve() //
             .then(function () {
@@ -453,9 +467,12 @@ export default class ImageMaker {
 
                     return fs
                         .readFileSync(
-                            path.join(
-                                directoryWithCaptainDefinition,
-                                data.dockerfilePath
+                            resolveBuildPath(
+                                rawDir,
+                                path.join(
+                                    directoryWithCaptainDefinition,
+                                    data.dockerfilePath
+                                )
                             )
                         )
                         .toString()
@@ -472,8 +489,9 @@ export default class ImageMaker {
                 }
             })
             .then(function (dockerfileContent) {
-                return fs.outputFile(
-                    `${directoryWithCaptainDefinition}/${DOCKER_FILE}`,
+                return writeBuildFile(
+                    rawDir,
+                    path.join(directoryWithCaptainDefinition, DOCKER_FILE),
                     dockerfileContent
                 )
             })
@@ -492,12 +510,25 @@ export default class ImageMaker {
             )
             return Promise.resolve()
                 .then(function () {
-                    return fs.pathExists(captainDefinitionPossiblePath)
+                    resolveBuildPath(originalDirectory, dir)
+                    return fs.pathExists(
+                        resolveBuildPath(
+                            originalDirectory,
+                            captainDefinitionPossiblePath
+                        )
+                    )
                 })
                 .then(function (exits) {
                     return (
                         !!exits &&
-                        fs.statSync(captainDefinitionPossiblePath).isFile()
+                        fs
+                            .statSync(
+                                resolveBuildPath(
+                                    originalDirectory,
+                                    captainDefinitionPossiblePath
+                                )
+                            )
+                            .isFile()
                     )
                 })
                 .then(function (captainDefinitionExists) {
@@ -507,11 +538,23 @@ export default class ImageMaker {
 
                     const dockerfilePossiblePath = path.join(dir, DOCKER_FILE)
                     return fs
-                        .pathExists(dockerfilePossiblePath)
+                        .pathExists(
+                            resolveBuildPath(
+                                originalDirectory,
+                                dockerfilePossiblePath
+                            )
+                        )
                         .then(function (exits) {
                             return (
                                 !!exits &&
-                                fs.statSync(dockerfilePossiblePath).isFile()
+                                fs
+                                    .statSync(
+                                        resolveBuildPath(
+                                            originalDirectory,
+                                            dockerfilePossiblePath
+                                        )
+                                    )
+                                    .isFile()
                             )
                         })
                         .then(function (dockerfileExists) {
@@ -523,11 +566,11 @@ export default class ImageMaker {
                                     dockerfilePath: `./${DOCKER_FILE}`,
                                 }
 
-                            return fs
-                                .outputFile(
-                                    captainDefinitionPossiblePath,
-                                    JSON.stringify(captainDefinitionDefault)
-                                )
+                            return writeBuildFile(
+                                originalDirectory,
+                                captainDefinitionPossiblePath,
+                                JSON.stringify(captainDefinitionDefault)
+                            )
                                 .then(function () {
                                     return true
                                 })
