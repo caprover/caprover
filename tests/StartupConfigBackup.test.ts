@@ -15,7 +15,7 @@ describe('Startup config backup', () => {
         dir = fs.mkdtempSync(path.join(os.tmpdir(), 'startup-backup-'))
         configPath = path.join(dir, 'config-captain.json')
         backupPath = path.join(dir, 'config-captain.pre-upgrade.json')
-        fs.writeFileSync(configPath, original)
+        fs.writeFileSync(configPath, original, { mode: 0o600 })
         jest.useFakeTimers()
     })
 
@@ -41,6 +41,58 @@ describe('Startup config backup', () => {
         jest.advanceTimersByTime(1)
         expect(fs.existsSync(backupPath)).toBe(false)
         expect(fs.readFileSync(configPath, 'utf8')).toBe('{"changed":true}')
+    })
+
+    test('keeps ownership and private permissions before publication', () => {
+        const source = fs.statSync(configPath)
+        const link = fs.linkSync
+        const publish = jest.spyOn(fs, 'linkSync').mockImplementation(
+            (temporary, destination) => {
+                const stat = fs.statSync(temporary)
+                expect(stat.uid).toBe(process.geteuid!())
+                expect(stat.mode & 0o777).toBe(0o600)
+                link(temporary, destination)
+            }
+        )
+        expect(
+            prepareStartupConfigBackup(configPath, backupPath)
+        ).toBeDefined()
+        expect(publish).toHaveBeenCalledTimes(1)
+        const backup = fs.statSync(backupPath)
+        expect(backup.uid).toBe(source.uid)
+        expect(backup.mode & 0o777).toBe(0o600)
+        expect(fs.statSync(configPath).mode).toBe(source.mode)
+        expect(fs.statSync(configPath).uid).toBe(source.uid)
+    })
+
+    test('skips a backup directory writable by other users', () => {
+        const log = jest.spyOn(Logger, 'e').mockImplementation(() => {})
+        fs.chmodSync(dir, 0o777)
+        try {
+            expect(
+                prepareStartupConfigBackup(configPath, backupPath)
+            ).toBeUndefined()
+            expect(fs.existsSync(backupPath)).toBe(false)
+            expect(fs.existsSync(backupPath + '.tmp')).toBe(false)
+            expect(fs.readFileSync(configPath, 'utf8')).toBe(original)
+            expect(log).toHaveBeenCalled()
+        } finally {
+            fs.chmodSync(dir, 0o700)
+        }
+    })
+
+    test('does not trust or modify an insecure pre-existing backup', () => {
+        const log = jest.spyOn(Logger, 'e').mockImplementation(() => {})
+        fs.writeFileSync(backupPath, 'unexpected', { mode: 0o644 })
+        fs.chmodSync(backupPath, 0o644)
+        expect(
+            prepareStartupConfigBackup(configPath, backupPath)
+        ).toBeUndefined()
+        jest.advanceTimersByTime(delay)
+        expect(fs.readFileSync(backupPath, 'utf8')).toBe('unexpected')
+        expect(fs.statSync(backupPath).mode & 0o777).toBe(0o644)
+        expect(fs.readFileSync(configPath, 'utf8')).toBe(original)
+        expect(log).toHaveBeenCalled()
     })
 
     test('copies large files in bounded chunks with private permissions', () => {
