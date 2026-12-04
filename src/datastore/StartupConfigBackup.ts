@@ -19,7 +19,9 @@ function copyPrivateFile(sourcePath: string, destinationPath: string) {
                         offset,
                         bytesRead - offset
                     )
-                    if (written === 0) throw new Error('Incomplete backup write')
+                    if (written === 0) {
+                        throw new Error('Incomplete backup write')
+                    }
                     offset += written
                 }
             }
