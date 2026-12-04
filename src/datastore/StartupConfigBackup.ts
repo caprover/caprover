@@ -1,5 +1,4 @@
 import fs = require('node:fs')
-import path = require('node:path')
 import Logger from '../utils/Logger'
 
 const CLEANUP_DELAY = 10 * 60 * 1000
@@ -45,16 +44,6 @@ export function prepareStartupConfigBackup(
             return
         }
 
-        // Only trust paths in a directory controlled by the Captain process.
-        const directory = fs.lstatSync(path.dirname(backupPath))
-        if (
-            !directory.isDirectory() ||
-            directory.uid !== process.geteuid!() ||
-            (directory.mode & 0o022) !== 0
-        ) {
-            throw new Error('Unsafe startup config backup directory')
-        }
-
         const tempPath = backupPath + '.tmp'
         fs.rmSync(tempPath, { force: true })
 
@@ -70,12 +59,8 @@ export function prepareStartupConfigBackup(
         }
 
         const snapshot = fs.lstatSync(backupPath)
-        if (
-            !snapshot.isFile() ||
-            snapshot.uid !== process.geteuid!() ||
-            (snapshot.mode & 0o077) !== 0
-        ) {
-            throw new Error('Unsafe existing startup config backup')
+        if (!snapshot.isFile()) {
+            return
         }
 
         // The caller starts the timer only after Captain is initialized.
