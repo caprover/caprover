@@ -103,12 +103,12 @@ describe('disk usage', () => {
     test('reads the configured host bind mount and returns only the captain node', async () => {
         jest.replaceProperty(
             CaptainConstants,
-            'captainDataDirectory',
-            '/custom-captain/data'
+            'captainBaseDirectory',
+            '/custom-captain'
         )
 
         expect(await manager.getDiskUsage()).toEqual(normalUsage)
-        expect(readStats).toHaveBeenCalledWith('/custom-captain/data')
+        expect(readStats).toHaveBeenCalledWith('/custom-captain')
     })
 
     test.each<[number, DiskUsageSeverity]>([
@@ -441,7 +441,7 @@ describe('disk usage', () => {
                 data: normalUsage,
             })
             expect(readStats).toHaveBeenCalledWith(
-                CaptainConstants.captainDataDirectory
+                CaptainConstants.captainBaseDirectory
             )
         })
 

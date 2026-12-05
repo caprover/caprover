@@ -834,10 +834,10 @@ class CaptainManager {
 
     async getDiskUsage(): Promise<DiskUsageResponse> {
         const nodeId = this.getMyNodeId()
-        // statfs reports the entire filesystem backing the Captain data
-        // directory, including usage elsewhere on that filesystem.
+        // This directory is bind-mounted from the host. statfs reports the
+        // entire backing filesystem, including space used outside /captain.
         // Separate Docker data or application filesystems are outside coverage.
-        const stats = await statfs(CaptainConstants.captainDataDirectory)
+        const stats = await statfs(CaptainConstants.captainBaseDirectory)
         // Reuse verified host identity for this process so transient Docker API
         // failures do not prevent fresh disk readings after the initial lookup.
         if (this.diskUsageNode?.nodeId !== nodeId) {
