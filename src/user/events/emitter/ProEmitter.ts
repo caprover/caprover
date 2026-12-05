@@ -1,3 +1,4 @@
+import Logger from '../../../utils/Logger'
 import ProManager from '../../pro/ProManager'
 import { ICapRoverEvent } from '../ICapRoverEvent'
 import { IEventsEmitter } from '../IEventsEmitter'
@@ -18,8 +19,11 @@ export class ProEmitter extends IEventsEmitter {
             })
             .then(function (state) {
                 if (state.isSubscribed) {
-                    self.proManager.reportEvent(event)
+                    return self.proManager.reportEvent(event)
                 }
+            })
+            .catch((err) => {
+                Logger.e(err)
             })
     }
 }

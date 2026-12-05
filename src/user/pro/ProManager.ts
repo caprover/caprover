@@ -41,8 +41,7 @@ export default class ProManager {
         method: API_METHOD,
         path: string,
         data: any,
-        apiKeyOverride?: string,
-        timeout?: number
+        apiKeyOverride?: string
     ) {
         const self = this
         return Promise.resolve()
@@ -55,7 +54,6 @@ export default class ProManager {
                     data: data,
                     url: ProManager.getBaseUrl() + path,
                     headers: headers,
-                    timeout,
                 })
             })
             .then(function (axiosResponse) {
@@ -215,20 +213,11 @@ export default class ProManager {
             })
     }
 
-    reportEvent(event: ICapRoverEvent, timeout?: number) {
+    reportEvent(event: ICapRoverEvent) {
         const self = this
         return Promise.resolve()
-            .then(async function () {
-                const apiKey = await self.proDataStore.getApiKey()
-                if (!apiKey) return
-
-                return self.callApi(
-                    'post',
-                    `/caprover/event`,
-                    { event },
-                    apiKey,
-                    timeout
-                )
+            .then(function () {
+                return self.callApi('post', `/caprover/event`, { event })
             })
             .catch((err) => {
                 Logger.e(err)
@@ -240,9 +229,9 @@ export default class ProManager {
             case CapRoverEventType.AppBuildFailed:
             case CapRoverEventType.UserLoggedIn:
             case CapRoverEventType.AppBuildSuccessful:
+            case CapRoverEventType.LowDiskSpace:
                 return true
 
-            case CapRoverEventType.LowDiskSpace:
             case CapRoverEventType.ConfigStoreShadowReport:
             case CapRoverEventType.InstanceStarted:
             case CapRoverEventType.OneClickAppDetailsFetched:

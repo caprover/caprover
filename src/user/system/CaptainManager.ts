@@ -11,8 +11,8 @@ import {
 } from '../../models/DiskUsage'
 import { GoAccessInfo } from '../../models/GoAccessInfo'
 import { IRegistryInfo, IRegistryTypes } from '../../models/IRegistryInfo'
-import { ProAlertActionType, ProAlertEvent } from '../../models/IProFeatures'
 import { NetDataInfo } from '../../models/NetDataInfo'
+import { ProAlertActionType, ProAlertEvent } from '../../models/IProFeatures'
 import CaptainConstants from '../../utils/CaptainConstants'
 import { getText } from '../../utils/HttpUtils'
 import Logger from '../../utils/Logger'
@@ -40,7 +40,6 @@ const MAX_FAIL_ALLOWED = 4
 const HEALTH_CHECK_INTERVAL = 20000 // ms
 const TIMEOUT_HEALTH_CHECK = 15000 // ms
 const DISK_USAGE_CHECK_INTERVAL = 24 * 60 * 60 * 1000
-const LOW_DISK_EVENT_TIMEOUT = 10000 // ms
 const CRITICAL_AVAILABLE_RATIO = 0.05
 const WARNING_AVAILABLE_RATIO = 0.15
 interface ISuccessCallback {
@@ -814,7 +813,7 @@ class CaptainManager {
                 )
                 if (!emailEnabled) return
 
-                await proManager.reportEvent(
+                EventLoggerFactory.get(proManager).getLogger().trackEvent(
                     CapRoverEventFactory.create(
                         CapRoverEventType.LowDiskSpace,
                         {
@@ -823,8 +822,7 @@ class CaptainManager {
                             availableBytes,
                             observedAt,
                         }
-                    ),
-                    LOW_DISK_EVENT_TIMEOUT
+                    )
                 )
             } catch (error) {
                 Logger.e(error, 'Unable to check disk usage for Pro alerts')
