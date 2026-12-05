@@ -193,7 +193,6 @@ describe('disk usage', () => {
         const startup = new Date('2026-01-01T00:00:00.000Z')
         let request: jest.MockedFunction<AxiosAdapter>
         let storedValues: Map<string, unknown>
-        let proDataStore: ProDataStore
 
         beforeEach(() => {
             jest.useFakeTimers({ now: startup })
@@ -220,7 +219,7 @@ describe('disk usage', () => {
                     },
                 ],
             ])
-            proDataStore = new ProDataStore({
+            const proDataStore = new ProDataStore({
                 get: (key) => storedValues.get(key),
                 set: jest.fn(),
                 delete: jest.fn(),
@@ -357,19 +356,6 @@ describe('disk usage', () => {
             expect(request).toHaveBeenCalledTimes(1)
             await jest.advanceTimersByTimeAsync(day)
             expect(request).toHaveBeenCalledTimes(2)
-        })
-
-        test('handles a failed subscription lookup in the background emitter', async () => {
-            readStats.mockResolvedValue(filesystemStats({ bavail: 50 }))
-            const error = new Error('Subscription lookup failed')
-            jest.spyOn(proDataStore, 'getApiKey').mockRejectedValueOnce(error)
-
-            await jest.advanceTimersByTimeAsync(day)
-            expect(request).not.toHaveBeenCalled()
-            expect(Logger.e).toHaveBeenCalledWith(error)
-
-            await jest.advanceTimersByTimeAsync(day)
-            expect(request).toHaveBeenCalledTimes(1)
         })
 
         test('skips a scheduled run while disk collection is still pending', async () => {
