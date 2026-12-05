@@ -38,6 +38,7 @@ const DEBUG_SALT = 'THIS IS NOT A REAL CERTIFICATE'
 const MAX_FAIL_ALLOWED = 4
 const HEALTH_CHECK_INTERVAL = 20000 // ms
 const TIMEOUT_HEALTH_CHECK = 15000 // ms
+const DISK_USAGE_CHECK_INTERVAL = 24 * 60 * 60 * 1000
 const CRITICAL_AVAILABLE_RATIO = 0.05
 const WARNING_AVAILABLE_RATIO = 0.15
 interface ISuccessCallback {
@@ -56,6 +57,7 @@ class CaptainManager {
     private backupManager: BackupManager
     private myNodeId: string | undefined
     private diskUsageNode?: Pick<DiskUsageNode, 'nodeId' | 'hostname'>
+    private diskUsageCheckTimer?: NodeJS.Timeout
     private inited: boolean
     private waitUntilRestarted: boolean
     private captainSalt: string
@@ -94,6 +96,8 @@ class CaptainManager {
     }
 
     initialize() {
+        this.scheduleDiskUsageChecks()
+
         // If a linked file / directory is deleted on the host, it loses the connection to
         // the container and needs an update to be picked up again.
 
@@ -781,12 +785,50 @@ class CaptainManager {
             })
     }
 
+    private scheduleDiskUsageChecks() {
+        if (this.diskUsageCheckTimer) return
+
+        let checking = false
+        this.diskUsageCheckTimer = setInterval(async () => {
+            if (checking) return
+            checking = true
+
+            try {
+                const usage = await this.getDiskUsage()
+                const { severity, totalBytes, availableBytes } =
+                    usage.nodes[0].disks[0]
+                if (severity === 'normal') return
+
+                const observedAt = new Date().toISOString()
+                const proManager = new ProManager(
+                    this.dataStore.getProDataStore(),
+                    FeatureFlags.get(this.dataStore)
+                )
+                await proManager.reportEvent(
+                    CapRoverEventFactory.create(
+                        CapRoverEventType.LowDiskSpace,
+                        {
+                            severity,
+                            totalBytes,
+                            availableBytes,
+                            observedAt,
+                        }
+                    )
+                )
+            } catch (error) {
+                Logger.e(error, 'Unable to check disk usage for Pro alerts')
+            } finally {
+                checking = false
+            }
+        }, DISK_USAGE_CHECK_INTERVAL).unref()
+    }
+
     async getDiskUsage(): Promise<DiskUsageResponse> {
         const nodeId = this.getMyNodeId()
-        // This directory is bind-mounted from the host. statfs reports the
-        // entire backing filesystem, including space used outside /captain.
+        // statfs reports the entire filesystem backing the Captain data
+        // directory, including usage elsewhere on that filesystem.
         // Separate Docker data or application filesystems are outside coverage.
-        const stats = await statfs(CaptainConstants.captainBaseDirectory)
+        const stats = await statfs(CaptainConstants.captainDataDirectory)
         // Reuse verified host identity for this process so transient Docker API
         // failures do not prevent fresh disk readings after the initial lookup.
         if (this.diskUsageNode?.nodeId !== nodeId) {

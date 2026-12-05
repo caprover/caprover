@@ -1,7 +1,12 @@
 import axios from 'axios'
 import ApiStatusCodes from '../../api/ApiStatusCodes'
 import ProDataStore from '../../datastore/ProDataStore'
-import { IProConfig, IProFeatures } from '../../models/IProFeatures'
+import {
+    IProConfig,
+    IProFeatures,
+    ProAlertActionType,
+    ProAlertEvent,
+} from '../../models/IProFeatures'
 import CaptainConstants from '../../utils/CaptainConstants'
 import EnvVars from '../../utils/EnvVars'
 import Logger from '../../utils/Logger'
@@ -11,6 +16,7 @@ import { CapRoverEventType, ICapRoverEvent } from './../events/ICapRoverEvent'
 type API_METHOD = 'post' | 'get'
 
 const API_KEY_HEADER = 'x-api-key'
+const LOW_DISK_EVENT_TIMEOUT = 10000 // ms
 // Analytics accepts UUIDv4 only. Group missing IDs without persisting a new ID.
 const UNKNOWN_SHADOW_ID = '00000000-0000-4000-8000-000000000000'
 
@@ -41,7 +47,8 @@ export default class ProManager {
         method: API_METHOD,
         path: string,
         data: any,
-        apiKeyOverride?: string
+        apiKeyOverride?: string,
+        timeout?: number
     ) {
         const self = this
         return Promise.resolve()
@@ -54,6 +61,7 @@ export default class ProManager {
                     data: data,
                     url: ProManager.getBaseUrl() + path,
                     headers: headers,
+                    timeout,
                 })
             })
             .then(function (axiosResponse) {
@@ -216,8 +224,29 @@ export default class ProManager {
     reportEvent(event: ICapRoverEvent) {
         const self = this
         return Promise.resolve()
-            .then(function () {
-                return self.callApi('post', `/caprover/event`, { event })
+            .then(async function () {
+                if (event.eventType !== CapRoverEventType.LowDiskSpace) {
+                    return self.callApi('post', `/caprover/event`, { event })
+                }
+
+                const config = await self.getConfig()
+                const emailEnabled = config.alerts.some(
+                    (alert) =>
+                        alert.event === ProAlertEvent.LowDiskSpace &&
+                        alert.action.actionType === ProAlertActionType.email
+                )
+                if (!emailEnabled) return
+
+                const apiKey = await self.proDataStore.getApiKey()
+                if (!apiKey) return
+
+                return self.callApi(
+                    'post',
+                    `/caprover/event`,
+                    { event },
+                    apiKey,
+                    LOW_DISK_EVENT_TIMEOUT
+                )
             })
             .catch((err) => {
                 Logger.e(err)
@@ -229,6 +258,7 @@ export default class ProManager {
             case CapRoverEventType.AppBuildFailed:
             case CapRoverEventType.UserLoggedIn:
             case CapRoverEventType.AppBuildSuccessful:
+            case CapRoverEventType.LowDiskSpace:
                 return true
 
             case CapRoverEventType.ConfigStoreShadowReport:

@@ -22,6 +22,7 @@ export enum ProAlertEvent {
     UserLoggedIn = 'UserLoggedIn',
     AppBuildSuccessful = 'AppBuildSuccessful',
     AppBuildFailed = 'AppBuildFailed',
+    LowDiskSpace = 'LowDiskSpace',
 }
 
 export interface ProAlertConfig {

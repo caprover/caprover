@@ -35,6 +35,7 @@ export class AnalyticsLogger extends IEventsEmitter {
 
         // some events aren't appropriate for usage stats
         switch (event.eventType) {
+            case CapRoverEventType.LowDiskSpace:
             case CapRoverEventType.AppBuildFailed:
             case CapRoverEventType.AppBuildSuccessful:
             case CapRoverEventType.UserLoggedIn: // perhaps anonymize the IP address and send it in the future

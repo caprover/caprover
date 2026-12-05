@@ -17,7 +17,7 @@ const Docker = require('dockerode')
 Docker.prototype.version = async () => ({ ApiVersion: '1.52' })
 require('./built/utils/Logger').default.d = () => {}
 const constants = require('./built/utils/CaptainConstants').default
-assert.equal(constants.captainBaseDirectory, process.env.DISK_SMOKE_EXPECTED_PATH)
+assert.equal(constants.captainDataDirectory, process.env.DISK_SMOKE_EXPECTED_PATH)
 const CaptainManager = require('./built/user/system/CaptainManager').default
 const manager = Object.create(CaptainManager.prototype)
 manager.getMyNodeId = () => 'smoke-node'
@@ -35,7 +35,8 @@ async function main() {
     const root = await mkdtemp(join(tmpdir(), 'caprover-disk-bind-'))
     try {
         const source = join(root, 'captain')
-        await mkdir(source)
+        const dataDirectory = join(source, 'data')
+        await mkdir(dataDirectory, { recursive: true })
         // This file is outside the directory exposed to the container, but its
         // usage contributes to the same host filesystem's capacity counters.
         await writeFile(
@@ -56,7 +57,7 @@ async function main() {
                 '--workdir',
                 '/app',
                 '--env',
-                `DISK_SMOKE_EXPECTED_PATH=${target}`,
+                `DISK_SMOKE_EXPECTED_PATH=${target}/data`,
             ]
             if (target !== '/captain') {
                 args.push('--env', `CAPTAIN_BASE_DIRECTORY=${target}`)
@@ -71,7 +72,7 @@ async function main() {
             const disk = data.nodes[0].disks[0]
             const hostValues = execFileSync(
                 'df',
-                ['-B1', '--output=size,used,avail', source],
+                ['-B1', '--output=size,used,avail', dataDirectory],
                 {
                     encoding: 'utf8',
                 }
