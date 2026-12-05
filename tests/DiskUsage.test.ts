@@ -207,17 +207,6 @@ describe('disk usage', () => {
             storedValues = new Map<string, unknown>([
                 ['pro.installationId', 'installation-id'],
                 ['pro.proApiKey', 'api-key'],
-                [
-                    'pro.proConfigs',
-                    {
-                        alerts: [
-                            {
-                                event: 'LowDiskSpace',
-                                action: { actionType: 'email' },
-                            },
-                        ],
-                    },
-                ],
             ])
             const proDataStore = new ProDataStore({
                 get: (key) => storedValues.get(key),
@@ -303,30 +292,21 @@ describe('disk usage', () => {
             }
         )
 
-        test.each(['unsubscribed', 'missing alert', 'webhook only'])(
-            'keeps monitoring without sending an event when %s',
-            async (disabled) => {
-                readStats.mockResolvedValue(filesystemStats({ bavail: 50 }))
-                if (disabled === 'unsubscribed') {
-                    storedValues.delete('pro.proApiKey')
-                } else if (disabled === 'missing alert') {
-                    storedValues.delete('pro.proConfigs')
-                } else {
-                    storedValues.set('pro.proConfigs', {
-                        alerts: [
-                            {
-                                event: 'LowDiskSpace',
-                                action: { actionType: 'webhook' },
-                            },
-                        ],
-                    })
-                }
+        test('reports through Pro even when the local email setting is absent', async () => {
+            readStats.mockResolvedValue(filesystemStats({ bavail: 50 }))
 
-                await jest.advanceTimersByTimeAsync(day)
-                expect(readStats).toHaveBeenCalledTimes(1)
-                expect(request).not.toHaveBeenCalled()
-            }
-        )
+            await jest.advanceTimersByTimeAsync(day)
+            expect(request).toHaveBeenCalledTimes(1)
+        })
+
+        test('keeps monitoring an unsubscribed instance without reporting', async () => {
+            readStats.mockResolvedValue(filesystemStats({ bavail: 50 }))
+            storedValues.delete('pro.proApiKey')
+
+            await jest.advanceTimersByTimeAsync(day)
+            expect(readStats).toHaveBeenCalledTimes(1)
+            expect(request).not.toHaveBeenCalled()
+        })
 
         test('excludes low disk events even when anonymous analytics is enabled', () => {
             jest.replaceProperty(EnvVars, 'CAPROVER_DISABLE_ANALYTICS', false)

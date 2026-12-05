@@ -12,7 +12,6 @@ import {
 import { GoAccessInfo } from '../../models/GoAccessInfo'
 import { IRegistryInfo, IRegistryTypes } from '../../models/IRegistryInfo'
 import { NetDataInfo } from '../../models/NetDataInfo'
-import { ProAlertActionType, ProAlertEvent } from '../../models/IProFeatures'
 import CaptainConstants from '../../utils/CaptainConstants'
 import { getText } from '../../utils/HttpUtils'
 import Logger from '../../utils/Logger'
@@ -801,29 +800,24 @@ class CaptainManager {
                 if (severity === 'normal') return
 
                 const observedAt = new Date().toISOString()
-                const proManager = new ProManager(
-                    this.dataStore.getProDataStore(),
-                    FeatureFlags.get(this.dataStore)
-                )
-                const { alerts } = await proManager.getConfig()
-                const emailEnabled = alerts.some(
-                    (alert) =>
-                        alert.event === ProAlertEvent.LowDiskSpace &&
-                        alert.action.actionType === ProAlertActionType.email
-                )
-                if (!emailEnabled) return
-
-                EventLoggerFactory.get(proManager).getLogger().trackEvent(
-                    CapRoverEventFactory.create(
-                        CapRoverEventType.LowDiskSpace,
-                        {
-                            severity,
-                            totalBytes,
-                            availableBytes,
-                            observedAt,
-                        }
+                EventLoggerFactory.get(
+                    new ProManager(
+                        this.dataStore.getProDataStore(),
+                        FeatureFlags.get(this.dataStore)
                     )
                 )
+                    .getLogger()
+                    .trackEvent(
+                        CapRoverEventFactory.create(
+                            CapRoverEventType.LowDiskSpace,
+                            {
+                                severity,
+                                totalBytes,
+                                availableBytes,
+                                observedAt,
+                            }
+                        )
+                    )
             } catch (error) {
                 Logger.e(error, 'Unable to check disk usage for Pro alerts')
             } finally {
