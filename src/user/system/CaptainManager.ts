@@ -106,6 +106,7 @@ class CaptainManager {
         const dockerApi = this.dockerApi
         const loadBalancerManager = this.loadBalancerManager
         let myNodeId: string
+        let isSelfHostedRegistryEnabled = false
 
         self.refreshForceSslState()
             .then(function () {
@@ -245,6 +246,8 @@ class CaptainManager {
                     }
                 }
 
+                isSelfHostedRegistryEnabled = !!localRegistry
+
                 if (localRegistry) {
                     Logger.d('Ensuring Docker Registry is running...')
                     return self.dockerRegistry.ensureDockerRegistryRunningOnThisNode(
@@ -297,7 +300,10 @@ class CaptainManager {
                             .trackEvent(
                                 CapRoverEventFactory.create(
                                     CapRoverEventType.InstanceStarted,
-                                    metadata
+                                    {
+                                        ...metadata,
+                                        isSelfHostedRegistryEnabled,
+                                    }
                                 )
                             )
                     })
