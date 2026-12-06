@@ -1,3 +1,4 @@
+import childProcess from 'child_process'
 import { mkdtemp, readFile, rm, writeFile } from 'fs/promises'
 import { tmpdir } from 'os'
 import { dirname, join } from 'path'
@@ -7,6 +8,8 @@ test('isolates simultaneous identities, preserves remote stderr failures and cle
     const dir = await mkdtemp(join(tmpdir(), 'ssh-test-'))
     const env = process.env
     const oldPath = env.PATH
+    const originalExecFile = childProcess.execFile
+    const execFile = jest.spyOn(childProcess, 'execFile')
     try {
         await writeFile(
             join(dir, 'ssh'),
@@ -15,11 +18,12 @@ while [ "$1" != "-i" ]; do shift; done
 key=$2
 read -r command
 echo "$key" > "$(dirname "$0")/$command"
-test "$(stat -c %a "$key")" = 600 || exit 1
+test "$(ls -l "$key" | cut -c1-10)" = "-rw-------" || exit 1
 case "$command" in
 success) cat "$key";;
 warning) echo "remote error" >&2;;
 failure) exit 1;;
+stall) exec sleep 60;;
 esac
 `,
             { mode: 0o700 }
@@ -36,17 +40,36 @@ esac
                 apiMessage: 'SSH Running command failed!!',
             }),
         ])
+        expect(execFile).toHaveBeenCalledTimes(3)
+        for (const call of execFile.mock.calls)
+            expect(call[2]).toMatchObject({
+                timeout: 300_000,
+                killSignal: 'SIGKILL',
+            })
+        // Exercise a real child timeout without waiting five minutes.
+        execFile.mockImplementationOnce((file, args, options, callback) =>
+            originalExecFile(
+                file,
+                args,
+                { ...options, timeout: 1000 },
+                callback
+            )
+        )
+        await expect(run('stall')).rejects.toMatchObject({
+            apiMessage: 'SSH command timed out!!',
+        })
         const paths = await Promise.all(
-            ['success', 'warning', 'failure'].map(async (name) =>
+            ['success', 'warning', 'failure', 'stall'].map(async (name) =>
                 (await readFile(join(dir, name), 'utf8')).trim()
             )
         )
-        expect(new Set(paths).size).toBe(3)
+        expect(new Set(paths).size).toBe(4)
         for (const key of paths)
             await expect(readFile(dirname(key))).rejects.toMatchObject({
                 code: 'ENOENT',
             })
     } finally {
+        execFile.mockRestore()
         env.PATH = oldPath
         await rm(dir, { recursive: true, force: true })
     }
