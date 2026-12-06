@@ -19,6 +19,7 @@ Available as `edge`
 - Security: Removed embedded HTTP(S) Git credentials from cloned repository and submodule remote URLs before Docker builds. Build steps that fetch from private Git repositories now require separate authentication. Rotate credentials that may have been included in previously built images [PR-2563](https://github.com/caprover/caprover/pull/2563)
 - Internal: Added datastore shadow validation and anonymous comparison metrics. Configstore remains authoritative; disable shadow mode with `CAPROVER_DISABLE_DATASTORE_SHADOW=true` [PR-2576](https://github.com/caprover/caprover/pull/2576)
 - Improved: Preserve a configuration backup until CapRover has run for 10 minutes after startup.
+- New: Added daily low disk space email alerts for CapRover Pro subscribers, using the existing warning and critical disk severity thresholds [PR-2582](https://github.com/caprover/caprover/pull/2582)
 
 ## [1.16.2] - 2026-12-03
 
