@@ -278,19 +278,32 @@ class CaptainManager {
 
                 self.performHealthCheck()
 
-                EventLoggerFactory.get(
-                    new ProManager(
-                        self.dataStore.getProDataStore(),
-                        FeatureFlags.get(self.dataStore)
-                    )
-                )
-                    .getLogger()
-                    .trackEvent(
-                        CapRoverEventFactory.create(
-                            CapRoverEventType.InstanceStarted,
-                            {}
+                void dockerApi
+                    .getNodesInfo()
+                    .then(function (nodes) {
+                        return { nodeCount: nodes.length }
+                    })
+                    .catch(function () {
+                        return {}
+                    })
+                    .then(function (metadata) {
+                        EventLoggerFactory.get(
+                            new ProManager(
+                                self.dataStore.getProDataStore(),
+                                FeatureFlags.get(self.dataStore)
+                            )
                         )
-                    )
+                            .getLogger()
+                            .trackEvent(
+                                CapRoverEventFactory.create(
+                                    CapRoverEventType.InstanceStarted,
+                                    metadata
+                                )
+                            )
+                    })
+                    .catch(function (error) {
+                        Logger.e(error)
+                    })
 
                 Logger.d(
                     '**** Captain is initialized and ready to serve you! ****'
