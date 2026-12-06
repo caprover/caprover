@@ -1,4 +1,4 @@
-import SshClientImport = require('ssh2')
+import { runClusterSsh } from '../../utils/ClusterSsh'
 import { execFile } from 'child_process'
 import * as fs from 'fs-extra'
 import * as path from 'path'
@@ -17,7 +17,6 @@ import Logger from '../../utils/Logger'
 import Utils from '../../utils/Utils'
 import Authenticator from '../Authenticator'
 import CertbotManager from './CertbotManager'
-const SshClient = SshClientImport.Client
 
 const CURRENT_NODE_DONT_CHANGE = 'CURRENT_NODE_DONT_CHANGE'
 const IP_PLACEHOLDER = 'replace-me-with-new-ip-or-empty-see-docs'
@@ -471,79 +470,13 @@ export default class BackupManager {
             .then(function (privateKey) {
                 Logger.d(`Testing ${remoteNodeIpAddress}`)
 
-                return new Promise<string>(function (resolve, reject) {
-                    const conn = new SshClient()
-                    conn.on('error', function (err) {
-                        Logger.e(err)
-                        reject(
-                            ApiStatusCodes.createError(
-                                ApiStatusCodes.STATUS_ERROR_GENERIC,
-                                'SSH Connection error!!'
-                            )
-                        )
-                    })
-                        .on('ready', function () {
-                            Logger.d('SSH Client :: ready')
-                            conn.exec('docker info', function (err, stream) {
-                                if (err) {
-                                    Logger.e(err)
-                                    reject(
-                                        ApiStatusCodes.createError(
-                                            ApiStatusCodes.STATUS_ERROR_GENERIC,
-                                            'SSH Running command failed!!'
-                                        )
-                                    )
-                                    return
-                                }
-
-                                const dataReceived: string[] = []
-
-                                let hasExisted = false
-
-                                stream
-                                    .on(
-                                        'close',
-                                        function (
-                                            code: string,
-                                            signal: string
-                                        ) {
-                                            Logger.d(
-                                                `Stream :: close :: code: ${code}, signal: ${signal}`
-                                            )
-                                            conn.end()
-                                            if (hasExisted) {
-                                                return
-                                            }
-                                            hasExisted = true
-                                            resolve(dataReceived.join(''))
-                                        }
-                                    )
-                                    .on('data', function (data: string) {
-                                        Logger.d(`STDOUT: ${data}`)
-                                        dataReceived.push(data)
-                                    })
-                                    .stderr.on('data', function (data) {
-                                        Logger.e(`STDERR: ${data}`)
-                                        if (hasExisted) {
-                                            return
-                                        }
-                                        hasExisted = true
-                                        reject(
-                                            ApiStatusCodes.createError(
-                                                ApiStatusCodes.STATUS_ERROR_GENERIC,
-                                                `Error during setup: ${data}`
-                                            )
-                                        )
-                                    })
-                            })
-                        })
-                        .connect({
-                            host: remoteNodeIpAddress,
-                            port: 22,
-                            username: user,
-                            privateKey: privateKey,
-                        })
-                })
+                return runClusterSsh(
+                    remoteNodeIpAddress,
+                    22,
+                    user,
+                    privateKey,
+                    'docker info'
+                )
             })
             .then(function (data) {
                 if (data.toUpperCase().indexOf('SWARM: INACTIVE') < 0) {

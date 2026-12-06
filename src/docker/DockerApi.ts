@@ -1,3 +1,4 @@
+import { quote } from 'shell-quote'
 import Base64Provider = require('js-base64')
 import Docker = require('dockerode')
 import { v4 as uuid } from 'uuid'
@@ -322,7 +323,16 @@ class DockerApi {
         token: string,
         workerIp: string
     ) {
-        return `docker swarm join --token ${token} ${captainIpAddress}:2377 --advertise-addr ${workerIp}:2377`
+        return quote([
+            'docker',
+            'swarm',
+            'join',
+            '--token',
+            token,
+            captainIpAddress + ':2377',
+            '--advertise-addr',
+            workerIp + ':2377',
+        ])
     }
 
     getNodesInfo() {

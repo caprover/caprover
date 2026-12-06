@@ -19,6 +19,7 @@ Available as `edge`
 - Internal: Added datastore shadow validation and anonymous comparison metrics. Configstore remains authoritative; disable shadow mode with `CAPROVER_DISABLE_DATASTORE_SHADOW=true` [PR-2576](https://github.com/caprover/caprover/pull/2576)
 - Improved: Preserve a configuration backup until CapRover has run for 10 minutes after startup.
 - New: Added daily low disk space email alerts for CapRover Pro subscribers, using the existing warning and critical disk severity thresholds [PR-2582](https://github.com/caprover/caprover/pull/2582)
+- Security: Cluster node setup and multi-node restore use the bundled OpenSSH client, enabling hybrid post-quantum SSH key exchange with compatible servers while retaining classical key exchange fallback. PuTTY PPK keys must be converted to OpenSSH format, and legacy SSH servers may require an upgrade [PR-2586](https://github.com/caprover/caprover/pull/2586)
 
 ## [1.16.2] - 2026-12-03
 
