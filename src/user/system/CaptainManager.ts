@@ -299,8 +299,16 @@ class CaptainManager {
                         .catch(function () {
                             return {}
                         }),
+                    dataStore
+                        .getNetDataInfo()
+                        .then(function (netDataInfo) {
+                            return { isNetDataEnabled: !!netDataInfo.isEnabled }
+                        })
+                        .catch(function () {
+                            return {}
+                        }),
                 ])
-                    .then(function ([nodeMetadata, appMetadata]) {
+                    .then(function ([nodeMetadata, appMetadata, netDataMetadata]) {
                         EventLoggerFactory.get(
                             new ProManager(
                                 self.dataStore.getProDataStore(),
@@ -314,6 +322,7 @@ class CaptainManager {
                                     {
                                         ...nodeMetadata,
                                         ...appMetadata,
+                                        ...netDataMetadata,
                                         isSelfHostedRegistryEnabled,
                                     }
                                 )
