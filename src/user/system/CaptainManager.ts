@@ -281,15 +281,26 @@ class CaptainManager {
 
                 self.performHealthCheck()
 
-                void dockerApi
-                    .getNodesInfo()
-                    .then(function (nodes) {
-                        return { nodeCount: nodes.length }
-                    })
-                    .catch(function () {
-                        return {}
-                    })
-                    .then(function (metadata) {
+                void Promise.all([
+                    dockerApi
+                        .getNodesInfo()
+                        .then(function (nodes) {
+                            return { nodeCount: nodes.length }
+                        })
+                        .catch(function () {
+                            return {}
+                        }),
+                    dataStore
+                        .getAppsDataStore()
+                        .getAppDefinitions()
+                        .then(function (apps) {
+                            return { appCount: Object.keys(apps).length }
+                        })
+                        .catch(function () {
+                            return {}
+                        }),
+                ])
+                    .then(function ([nodeMetadata, appMetadata]) {
                         EventLoggerFactory.get(
                             new ProManager(
                                 self.dataStore.getProDataStore(),
@@ -301,7 +312,8 @@ class CaptainManager {
                                 CapRoverEventFactory.create(
                                     CapRoverEventType.InstanceStarted,
                                     {
-                                        ...metadata,
+                                        ...nodeMetadata,
+                                        ...appMetadata,
                                         isSelfHostedRegistryEnabled,
                                     }
                                 )
