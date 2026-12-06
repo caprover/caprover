@@ -62,17 +62,19 @@ export async function runClusterSsh(
             const child = execFile(
                 'ssh',
                 args,
-                { env: process.env },
+                { env: process.env, timeout: 300_000, killSignal: 'SIGKILL' },
                 (error, stdout, stderr) => {
                     if (error || stderr) {
                         reject(
                             ApiStatusCodes.createError(
                                 ApiStatusCodes.STATUS_ERROR_GENERIC,
-                                error?.code === 255
-                                    ? 'SSH Connection error!!'
-                                    : stderr
-                                      ? 'Error during setup: ' + stderr.trim()
-                                      : 'SSH Running command failed!!'
+                                error?.killed && error.signal === 'SIGKILL'
+                                    ? 'SSH command timed out!!'
+                                    : error?.code === 255
+                                      ? 'SSH Connection error!!'
+                                      : stderr
+                                        ? 'Error during setup: ' + stderr.trim()
+                                        : 'SSH Running command failed!!'
                             )
                         )
                     } else {
