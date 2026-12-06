@@ -308,7 +308,11 @@ class CaptainManager {
                             return {}
                         }),
                 ])
-                    .then(function ([nodeMetadata, appMetadata, netDataMetadata]) {
+                    .then(function ([
+                        nodeMetadata,
+                        appMetadata,
+                        netDataMetadata,
+                    ]) {
                         EventLoggerFactory.get(
                             new ProManager(
                                 self.dataStore.getProDataStore(),
