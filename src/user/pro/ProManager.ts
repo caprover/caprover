@@ -229,6 +229,7 @@ export default class ProManager {
             case CapRoverEventType.AppBuildFailed:
             case CapRoverEventType.UserLoggedIn:
             case CapRoverEventType.AppBuildSuccessful:
+            case CapRoverEventType.LowDiskSpace:
                 return true
 
             case CapRoverEventType.ConfigStoreShadowReport:
