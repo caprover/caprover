@@ -106,6 +106,7 @@ class CaptainManager {
         const dockerApi = this.dockerApi
         const loadBalancerManager = this.loadBalancerManager
         let myNodeId: string
+        let isSelfHostedRegistryEnabled = false
 
         self.refreshForceSslState()
             .then(function () {
@@ -245,6 +246,8 @@ class CaptainManager {
                     }
                 }
 
+                isSelfHostedRegistryEnabled = !!localRegistry
+
                 if (localRegistry) {
                     Logger.d('Ensuring Docker Registry is running...')
                     return self.dockerRegistry.ensureDockerRegistryRunningOnThisNode(
@@ -278,19 +281,60 @@ class CaptainManager {
 
                 self.performHealthCheck()
 
-                EventLoggerFactory.get(
-                    new ProManager(
-                        self.dataStore.getProDataStore(),
-                        FeatureFlags.get(self.dataStore)
-                    )
-                )
-                    .getLogger()
-                    .trackEvent(
-                        CapRoverEventFactory.create(
-                            CapRoverEventType.InstanceStarted,
-                            {}
+                void Promise.all([
+                    dockerApi
+                        .getNodesInfo()
+                        .then(function (nodes) {
+                            return { nodeCount: nodes.length }
+                        })
+                        .catch(function () {
+                            return {}
+                        }),
+                    dataStore
+                        .getAppsDataStore()
+                        .getAppDefinitions()
+                        .then(function (apps) {
+                            return { appCount: Object.keys(apps).length }
+                        })
+                        .catch(function () {
+                            return {}
+                        }),
+                    dataStore
+                        .getNetDataInfo()
+                        .then(function (netDataInfo) {
+                            return { isNetDataEnabled: !!netDataInfo.isEnabled }
+                        })
+                        .catch(function () {
+                            return {}
+                        }),
+                ])
+                    .then(function ([
+                        nodeMetadata,
+                        appMetadata,
+                        netDataMetadata,
+                    ]) {
+                        EventLoggerFactory.get(
+                            new ProManager(
+                                self.dataStore.getProDataStore(),
+                                FeatureFlags.get(self.dataStore)
+                            )
                         )
-                    )
+                            .getLogger()
+                            .trackEvent(
+                                CapRoverEventFactory.create(
+                                    CapRoverEventType.InstanceStarted,
+                                    {
+                                        ...nodeMetadata,
+                                        ...appMetadata,
+                                        ...netDataMetadata,
+                                        isSelfHostedRegistryEnabled,
+                                    }
+                                )
+                            )
+                    })
+                    .catch(function (error) {
+                        Logger.e(error)
+                    })
 
                 Logger.d(
                     '**** Captain is initialized and ready to serve you! ****'
