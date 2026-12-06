@@ -14,9 +14,8 @@ Available as `edge`
 - Fixed: Password changes accepting passwords that exceed supported length limits [PR-2565](https://github.com/caprover/caprover/pull/2565)
 - Fixed: Custom Certbot commands rejecting unquoted wildcard arguments [PR-2567](https://github.com/caprover/caprover/pull/2567)
 - Fixed: Dashboard and Teal Zen layout backgrounds using light colors in dark mode [PR-274](https://github.com/caprover/caprover-frontend/pull/274) [PR-2550](https://github.com/caprover/caprover/pull/2550)
-- Update: Removed the CapRover-specific appendix from the Apache 2.0 license [309b588](https://github.com/caprover/caprover/commit/309b588425128f1d0d105373c3f90979a26bae5e)
 - Security: Use cryptographically secure randomness for generated One-Click App secrets while preserving existing placeholder syntax, character format, and length [PR-282](https://github.com/caprover/caprover-frontend/pull/282)
-- Security: Removed embedded HTTP(S) Git credentials from cloned repository and submodule remote URLs before Docker builds. Build steps that fetch from private Git repositories now require separate authentication. Rotate credentials that may have been included in previously built images [PR-2563](https://github.com/caprover/caprover/pull/2563)
+- Security: Removed embedded HTTP(S) Git credentials from cloned repository and submodule remote URLs before Docker builds. [PR-2563](https://github.com/caprover/caprover/pull/2563)
 - Internal: Added datastore shadow validation and anonymous comparison metrics. Configstore remains authoritative; disable shadow mode with `CAPROVER_DISABLE_DATASTORE_SHADOW=true` [PR-2576](https://github.com/caprover/caprover/pull/2576)
 - Improved: Preserve a configuration backup until CapRover has run for 10 minutes after startup.
 - New: Added daily low disk space email alerts for CapRover Pro subscribers, using the existing warning and critical disk severity thresholds [PR-2582](https://github.com/caprover/caprover/pull/2582)
