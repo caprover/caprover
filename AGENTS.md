@@ -80,6 +80,12 @@ intentional deviation before implementing it.
 Do not add feature-specific validation, transport, timeout, retry, error-handling, configuration,
 or persistence logic when an existing layer already owns that responsibility.
 
+If the work reveals a pre-existing shortcoming that applies beyond the requested change, do not
+patch it only for the new code path. Keep the current change consistent with neighboring behavior,
+describe the shortcoming and its potential impact in the pull request description and the response
+to the user, and recommend separate follow-up work. Change the shared behavior only when the task
+explicitly includes the broader fix.
+
 Tests must verify requested observable behavior and existing contracts. Do not add tests whose only
 purpose is to validate behavior introduced by the implementation plan rather than the requirement.
 
