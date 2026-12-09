@@ -461,7 +461,9 @@ class ServiceManager {
                     .getAppsDataStore()
                     .getServiceName(oldAppName, !!appDef.isLegacyAppName)
 
-                dataStore.getAppsDataStore().nameAllowedOrThrow(newAppName)
+                dataStore
+                    .getAppsDataStore()
+                    .nameAllowedOrThrow(newAppName, oldAppName)
 
                 return self.ensureNotBuilding(oldAppName)
             })

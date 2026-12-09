@@ -70,6 +70,11 @@ function isPortValid(portNumber: number) {
     return portNumber > 0 && portNumber < 65535
 }
 
+function getImageRepositoryName(imageName: string): string {
+    const repoAndTag = imageName.trim().split('@')[0].split('/').pop() || ''
+    return repoAndTag.split(':')[0]
+}
+
 class AppsDataStore {
     private encryptor: CaptainEncryptor
 
@@ -251,7 +256,29 @@ class AppsDataStore {
             })
     }
 
-    nameAllowedOrThrow(appName: string) {
+    private getAppReferencingImageRepo(
+        appName: string,
+        ignoredAppName?: string
+    ): string | undefined {
+        const targetRepo = `img-${this.namepace}-${appName}`
+        const allApps =
+            (this.data.get(APP_DEFINITIONS) as IAllAppDefinitions) || {}
+
+        return Object.keys(allApps).find(function (existingAppName) {
+            if (existingAppName === ignoredAppName) return false
+
+            const versions = allApps[existingAppName]?.versions || []
+            return versions.some(function (version: IAppVersion) {
+                return (
+                    !!version.deployedImageName &&
+                    getImageRepositoryName(version.deployedImageName) ===
+                        targetRepo
+                )
+            })
+        })
+    }
+
+    nameAllowedOrThrow(appName: string, ignoredAppName?: string) {
         if (!isNameAllowed(appName)) {
             throw ApiStatusCodes.createError(
                 ApiStatusCodes.STATUS_ERROR_BAD_NAME,
@@ -265,6 +292,17 @@ class AppsDataStore {
                 'App Name already exists. Please use a different name'
             )
         }
+
+        const referencingApp = this.getAppReferencingImageRepo(
+            appName,
+            ignoredAppName
+        )
+        if (referencingApp) {
+            throw ApiStatusCodes.createError(
+                ApiStatusCodes.STATUS_ERROR_ALREADY_EXIST,
+                `App Name "${appName}" cannot be reused while app "${referencingApp}" still references image repository img-${this.namepace}-${appName}`
+            )
+        }
     }
 
     renameApp(
@@ -276,7 +314,7 @@ class AppsDataStore {
 
         return Promise.resolve()
             .then(function () {
-                self.nameAllowedOrThrow(newAppName)
+                self.nameAllowedOrThrow(newAppName, oldAppName)
                 return self.getAppDefinition(oldAppName)
             })
             .then(function (appData) {
@@ -957,26 +995,8 @@ class AppsDataStore {
     ) {
         const self = this
 
-        return new Promise<IAppDef>(function (resolve, reject) {
-            if (!isNameAllowed(appName)) {
-                reject(
-                    ApiStatusCodes.createError(
-                        ApiStatusCodes.STATUS_ERROR_BAD_NAME,
-                        'App Name is not allowed. Only lowercase letters, numbers and single hyphens are allowed, up to 49 characters'
-                    )
-                )
-                return
-            }
-
-            if (self.data.get(`${APP_DEFINITIONS}.${appName}`)) {
-                reject(
-                    ApiStatusCodes.createError(
-                        ApiStatusCodes.STATUS_ERROR_ALREADY_EXIST,
-                        'App Name already exists. Please use a different name'
-                    )
-                )
-                return
-            }
+        return new Promise<IAppDef>(function (resolve) {
+            self.nameAllowedOrThrow(appName)
 
             const defaultAppDefinition: IAppDef = {
                 hasPersistentData: !!hasPersistentData,
