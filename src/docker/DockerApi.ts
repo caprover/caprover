@@ -1778,7 +1778,11 @@ class DockerApi {
 
         const self = this
         return self.dockerode
-            .pruneContainers() //
+            .pruneContainers({
+                filters: {
+                    until: ['5m'],
+                },
+            }) //
             .catch(function (error) {
                 // Error: (HTTP code 409) unexpected - a prune operation is already running
                 if (error && error.statusCode === 409) {

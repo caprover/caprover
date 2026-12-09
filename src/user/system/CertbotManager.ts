@@ -545,7 +545,14 @@ class CertbotManager {
                     undefined,
                     undefined,
                     undefined,
-                    undefined,
+                    {
+                        TaskTemplate: {
+                            ContainerSpec: {
+                                StopSignal: 'SIGKILL',
+                                StopGracePeriod: 1000000000,
+                            },
+                        },
+                    },
                     undefined
                 )
             })
