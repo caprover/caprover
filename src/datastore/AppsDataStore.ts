@@ -20,7 +20,7 @@ import CaptainConstants from '../utils/CaptainConstants'
 import CaptainEncryptor from '../utils/Encryptor'
 import Logger from '../utils/Logger'
 import Utils from '../utils/Utils'
-import configstore = require('configstore')
+import type { StoreOperations } from './ShadowConfigStore'
 
 import isValidPath = require('is-valid-path')
 
@@ -74,7 +74,7 @@ class AppsDataStore {
     private encryptor: CaptainEncryptor
 
     constructor(
-        private data: configstore,
+        private data: StoreOperations,
         private namepace: string
     ) {}
 
@@ -721,7 +721,8 @@ class AppsDataStore {
         preDeployFunction: string,
         serviceUpdateOverride: string,
         websocketSupport: boolean,
-        appDeployTokenConfig: AppDeployTokenConfig
+        appDeployTokenConfig: AppDeployTokenConfig,
+        redirectDomainStatusCode?: number
     ) {
         const self = this
         let appObj: IAppDef
@@ -793,6 +794,9 @@ class AppsDataStore {
                 appObj.nodeId = nodeId
                 appObj.customNginxConfig = customNginxConfig
                 appObj.redirectDomain = redirectDomain
+                if (redirectDomainStatusCode !== undefined) {
+                    appObj.redirectDomainStatusCode = redirectDomainStatusCode
+                }
                 appObj.preDeployFunction = preDeployFunction
                 appObj.serviceUpdateOverride = serviceUpdateOverride
                 appObj.description = description

@@ -38,6 +38,7 @@ const DEBUG_SALT = 'THIS IS NOT A REAL CERTIFICATE'
 const MAX_FAIL_ALLOWED = 4
 const HEALTH_CHECK_INTERVAL = 20000 // ms
 const TIMEOUT_HEALTH_CHECK = 15000 // ms
+const DISK_USAGE_CHECK_INTERVAL = 24 * 60 * 60 * 1000
 const CRITICAL_AVAILABLE_RATIO = 0.05
 const WARNING_AVAILABLE_RATIO = 0.15
 interface ISuccessCallback {
@@ -56,6 +57,7 @@ class CaptainManager {
     private backupManager: BackupManager
     private myNodeId: string | undefined
     private diskUsageNode?: Pick<DiskUsageNode, 'nodeId' | 'hostname'>
+    private diskUsageCheckTimer?: NodeJS.Timeout
     private inited: boolean
     private waitUntilRestarted: boolean
     private captainSalt: string
@@ -94,6 +96,8 @@ class CaptainManager {
     }
 
     initialize() {
+        this.scheduleDiskUsageChecks()
+
         // If a linked file / directory is deleted on the host, it loses the connection to
         // the container and needs an update to be picked up again.
 
@@ -102,6 +106,7 @@ class CaptainManager {
         const dockerApi = this.dockerApi
         const loadBalancerManager = this.loadBalancerManager
         let myNodeId: string
+        let isSelfHostedRegistryEnabled = false
 
         self.refreshForceSslState()
             .then(function () {
@@ -241,6 +246,8 @@ class CaptainManager {
                     }
                 }
 
+                isSelfHostedRegistryEnabled = !!localRegistry
+
                 if (localRegistry) {
                     Logger.d('Ensuring Docker Registry is running...')
                     return self.dockerRegistry.ensureDockerRegistryRunningOnThisNode(
@@ -270,22 +277,64 @@ class CaptainManager {
             })
             .then(function () {
                 self.inited = true
+                dataStore.scheduleStartupBackupCleanup()
 
                 self.performHealthCheck()
 
-                EventLoggerFactory.get(
-                    new ProManager(
-                        self.dataStore.getProDataStore(),
-                        FeatureFlags.get(self.dataStore)
-                    )
-                )
-                    .getLogger()
-                    .trackEvent(
-                        CapRoverEventFactory.create(
-                            CapRoverEventType.InstanceStarted,
-                            {}
+                void Promise.all([
+                    dockerApi
+                        .getNodesInfo()
+                        .then(function (nodes) {
+                            return { nodeCount: nodes.length }
+                        })
+                        .catch(function () {
+                            return {}
+                        }),
+                    dataStore
+                        .getAppsDataStore()
+                        .getAppDefinitions()
+                        .then(function (apps) {
+                            return { appCount: Object.keys(apps).length }
+                        })
+                        .catch(function () {
+                            return {}
+                        }),
+                    dataStore
+                        .getNetDataInfo()
+                        .then(function (netDataInfo) {
+                            return { isNetDataEnabled: !!netDataInfo.isEnabled }
+                        })
+                        .catch(function () {
+                            return {}
+                        }),
+                ])
+                    .then(function ([
+                        nodeMetadata,
+                        appMetadata,
+                        netDataMetadata,
+                    ]) {
+                        EventLoggerFactory.get(
+                            new ProManager(
+                                self.dataStore.getProDataStore(),
+                                FeatureFlags.get(self.dataStore)
+                            )
                         )
-                    )
+                            .getLogger()
+                            .trackEvent(
+                                CapRoverEventFactory.create(
+                                    CapRoverEventType.InstanceStarted,
+                                    {
+                                        ...nodeMetadata,
+                                        ...appMetadata,
+                                        ...netDataMetadata,
+                                        isSelfHostedRegistryEnabled,
+                                    }
+                                )
+                            )
+                    })
+                    .catch(function (error) {
+                        Logger.e(error)
+                    })
 
                 Logger.d(
                     '**** Captain is initialized and ready to serve you! ****'
@@ -778,6 +827,47 @@ class CaptainManager {
                 )
                 return self.loadBalancerManager.rePopulateNginxConfigFile()
             })
+    }
+
+    private scheduleDiskUsageChecks() {
+        if (this.diskUsageCheckTimer) return
+
+        let checking = false
+        this.diskUsageCheckTimer = setInterval(async () => {
+            if (checking) return
+            checking = true
+
+            try {
+                const usage = await this.getDiskUsage()
+                const { severity, totalBytes, availableBytes } =
+                    usage.nodes[0].disks[0]
+                if (severity === 'normal') return
+
+                const observedAt = new Date().toISOString()
+                EventLoggerFactory.get(
+                    new ProManager(
+                        this.dataStore.getProDataStore(),
+                        FeatureFlags.get(this.dataStore)
+                    )
+                )
+                    .getLogger()
+                    .trackEvent(
+                        CapRoverEventFactory.create(
+                            CapRoverEventType.LowDiskSpace,
+                            {
+                                severity,
+                                totalBytes,
+                                availableBytes,
+                                observedAt,
+                            }
+                        )
+                    )
+            } catch (error) {
+                Logger.e(error, 'Unable to check disk usage for Pro alerts')
+            } finally {
+                checking = false
+            }
+        }, DISK_USAGE_CHECK_INTERVAL).unref()
     }
 
     async getDiskUsage(): Promise<DiskUsageResponse> {

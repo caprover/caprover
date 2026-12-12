@@ -2,6 +2,8 @@ export enum CapRoverEventType {
     UserLoggedIn = 'UserLoggedIn',
     AppBuildSuccessful = 'AppBuildSuccessful',
     AppBuildFailed = 'AppBuildFailed',
+    LowDiskSpace = 'LowDiskSpace',
+    ConfigStoreShadowReport = 'ConfigStoreShadowReport',
     InstanceStarted = 'InstanceStarted',
     OneClickAppDetailsFetched = 'OneClickAppDetailsFetched',
     OneClickAppListFetched = 'OneClickAppListFetched',

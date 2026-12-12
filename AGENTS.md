@@ -49,6 +49,57 @@ For releases, hotfixes, and backmerges, follow [RELEASING.md](RELEASING.md).
 - Handle asynchronous failures, concurrent operations, retries, and legacy inputs deliberately.
   Avoid arbitrary sleeps as synchronization; verify actual Docker/control-plane outcomes.
 
+## Extending existing behavior
+
+Before editing code that extends existing behavior, create an implementation map in the working
+notes. Do not begin implementation until the map accounts for every requirement.
+
+The map must include:
+
+1. Every relevant existing behavior, including where the operation is initiated, how it is
+   scheduled or triggered, how it is dispatched, where configuration is applied, where side
+   effects are performed, and how failures are handled.
+2. The complete call path for each relevant behavior. Read the implementation and callers at every
+   layer; do not infer responsibility from class or method names alone.
+3. A requirement matrix mapping every requested behavior to its owning layer, the existing behavior
+   being followed, the files expected to change, and the observable test that verifies it.
+4. Files and methods expected to remain unchanged.
+5. All duplicated contracts and consumers, including other repositories, generated clients, user
+   interfaces, external services, and persisted data.
+
+When multiple existing behaviors are relevant, combine their established patterns. Do not select
+one analogy while ignoring the others.
+
+When the task says to reuse an existing method, preserve that method's behavior and contract unless
+the requested outcome explicitly requires a change.
+
+Prefer the smallest behavioral delta. When wording permits multiple interpretations, choose the
+interpretation that preserves existing ownership, control flow, and public behavior. Document any
+intentional deviation before implementing it.
+
+Do not add feature-specific validation, transport, timeout, retry, error-handling, configuration,
+or persistence logic when an existing layer already owns that responsibility.
+
+If the work reveals a pre-existing shortcoming that applies beyond the requested change, do not
+patch it only for the new code path. Keep the current change consistent with neighboring behavior,
+describe the shortcoming and its potential impact in the pull request description and the response
+to the user, and recommend separate follow-up work. Change the shared behavior only when the task
+explicitly includes the broader fix.
+
+Tests must verify requested observable behavior and existing contracts. Do not add tests whose only
+purpose is to validate behavior introduced by the implementation plan rather than the requirement.
+
+Before opening a pull request:
+
+1. Compare the final diff with the implementation map.
+2. Explain every changed file absent from the expected-change list.
+3. Check for requirements or consumers with no corresponding change or explicit no-change
+   justification.
+4. Revert unrelated changes.
+5. Report any companion work required in other repositories.
+6. Re-read the closest existing implementations and compare control flow, ownership, and error
+   handling line by line.
+
 ## Change constraints
 
 - Preserve API v2 response shapes, status handling, and compatibility with existing installations.

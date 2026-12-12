@@ -1,9 +1,11 @@
 import express = require('express')
+import axios, { type AxiosAdapter } from 'axios'
 import type { StatsFs } from 'fs'
 import fs from 'fs/promises'
 import type { Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import ApiStatusCodes from '../src/api/ApiStatusCodes'
+import ProDataStore from '../src/datastore/ProDataStore'
 import type {
     DiskUsageResponse,
     DiskUsageSeverity,
@@ -11,8 +13,13 @@ import type {
 import type { ServerDockerInfo } from '../src/models/ServerDockerInfo'
 import UserRouter from '../src/routes/user/UserRouter'
 import Authenticator from '../src/user/Authenticator'
+import FeatureFlags from '../src/user/FeatureFlags'
+import { EventLoggerFactory } from '../src/user/events/EventLogger'
+import { AnalyticsLogger } from '../src/user/events/emitter/AnalyticsLogger'
+import { CapRoverEventType } from '../src/user/events/ICapRoverEvent'
 import CaptainManager from '../src/user/system/CaptainManager'
 import CaptainConstants from '../src/utils/CaptainConstants'
+import EnvVars from '../src/utils/EnvVars'
 import Logger from '../src/utils/Logger'
 
 function filesystemStats(overrides: Partial<StatsFs> = {}): StatsFs {
@@ -179,6 +186,185 @@ describe('disk usage', () => {
             hostname: 'new-host',
         })
         expect(getNodesInfo).toHaveBeenCalledTimes(2)
+    })
+
+    describe('daily Pro alert', () => {
+        const day = 24 * 60 * 60 * 1000
+        const startup = new Date('2026-01-01T00:00:00.000Z')
+        let request: jest.MockedFunction<AxiosAdapter>
+        let storedValues: Map<string, unknown>
+
+        beforeEach(() => {
+            jest.useFakeTimers({ now: startup })
+            jest.replaceProperty(
+                EnvVars,
+                'CAPROVER_DISABLE_DATASTORE_SHADOW',
+                true
+            )
+            jest.spyOn(EventLoggerFactory, 'get').mockImplementation(
+                (proManager) => new EventLoggerFactory(proManager)
+            )
+            storedValues = new Map<string, unknown>([
+                ['pro.installationId', 'installation-id'],
+                ['pro.proApiKey', 'api-key'],
+            ])
+            const proDataStore = new ProDataStore({
+                get: (key) => storedValues.get(key),
+                set: jest.fn(),
+                delete: jest.fn(),
+            })
+            jest.spyOn(FeatureFlags, 'get').mockReturnValue(
+                Object.create(FeatureFlags.prototype)
+            )
+            Object.assign(manager, {
+                dataStore: { getProDataStore: () => proDataStore },
+            })
+            // Hold unrelated Docker startup work while the process timer runs.
+            jest.spyOn(manager, 'refreshForceSslState').mockImplementation(
+                () => new Promise<void>(() => {})
+            )
+            request = jest.fn<
+                ReturnType<AxiosAdapter>,
+                Parameters<AxiosAdapter>
+            >(async (config) => ({
+                config,
+                headers: {},
+                status: 200,
+                statusText: 'OK',
+                data: { status: 100, data: {} },
+            }))
+            jest.replaceProperty(axios.defaults, 'adapter', request)
+            manager.initialize()
+        })
+
+        afterEach(() => {
+            jest.useRealTimers()
+        })
+
+        test('starts one timer and samples every 24 hours from startup', async () => {
+            manager.initialize()
+            await jest.advanceTimersByTimeAsync(day - 1)
+            expect(readStats).not.toHaveBeenCalled()
+            await jest.advanceTimersByTimeAsync(1)
+            expect(readStats).toHaveBeenCalledTimes(1)
+            await jest.advanceTimersByTimeAsync(day * 2)
+            expect(readStats).toHaveBeenCalledTimes(3)
+            expect(request).not.toHaveBeenCalled()
+        })
+
+        test.each([
+            [151, undefined],
+            [150, 'warning'],
+            [51, 'warning'],
+            [50, 'critical'],
+        ])(
+            'handles %i available blocks at the dashboard boundaries',
+            async (bavail, severity) => {
+                readStats.mockResolvedValue(filesystemStats({ bavail }))
+                await jest.advanceTimersByTimeAsync(day)
+
+                if (!severity) {
+                    expect(request).not.toHaveBeenCalled()
+                    return
+                }
+
+                expect(request).toHaveBeenCalledTimes(1)
+                const [config] = request.mock.calls[0]
+                expect(config).toMatchObject({
+                    method: 'post',
+                    url: expect.stringMatching(/\/api\/v1\/caprover\/event$/),
+                })
+                expect(config.headers.get('x-api-key')).toBe('api-key')
+                expect(config.headers.get('x-installation-id')).toBe(
+                    'installation-id'
+                )
+                expect(JSON.parse(config.data)).toEqual({
+                    event: {
+                        eventType: 'LowDiskSpace',
+                        eventMetadata: {
+                            severity,
+                            totalBytes: 4096000,
+                            availableBytes: bavail * 4096,
+                            observedAt: '2026-01-02T00:00:00.000Z',
+                        },
+                    },
+                })
+            }
+        )
+
+        test('reports through Pro even when the local email setting is absent', async () => {
+            readStats.mockResolvedValue(filesystemStats({ bavail: 50 }))
+
+            await jest.advanceTimersByTimeAsync(day)
+            expect(request).toHaveBeenCalledTimes(1)
+        })
+
+        test('keeps monitoring an unsubscribed instance without reporting', async () => {
+            readStats.mockResolvedValue(filesystemStats({ bavail: 50 }))
+            storedValues.delete('pro.proApiKey')
+
+            await jest.advanceTimersByTimeAsync(day)
+            expect(readStats).toHaveBeenCalledTimes(1)
+            expect(request).not.toHaveBeenCalled()
+        })
+
+        test('excludes low disk events even when anonymous analytics is enabled', () => {
+            jest.replaceProperty(EnvVars, 'CAPROVER_DISABLE_ANALYTICS', false)
+            const analytics = Object.create(
+                AnalyticsLogger.prototype
+            ) as AnalyticsLogger
+            expect(
+                analytics.isEventApplicable({
+                    eventType: CapRoverEventType.LowDiskSpace,
+                    eventMetadata: {},
+                })
+            ).toBe(false)
+        })
+
+        test('recovers on the next scheduled run after disk and reporting errors', async () => {
+            readStats.mockResolvedValue(filesystemStats({ bavail: 50 }))
+            readStats.mockRejectedValueOnce(new Error('Disk unavailable'))
+            request.mockRejectedValueOnce(new Error('Pro API unavailable'))
+
+            await jest.advanceTimersByTimeAsync(day)
+            expect(request).not.toHaveBeenCalled()
+            expect(Logger.e).toHaveBeenCalledWith(
+                expect.any(Error),
+                'Unable to check disk usage for Pro alerts'
+            )
+            await jest.advanceTimersByTimeAsync(day)
+            expect(request).toHaveBeenCalledTimes(1)
+            await jest.advanceTimersByTimeAsync(day)
+            expect(request).toHaveBeenCalledTimes(2)
+        })
+
+        test('skips a scheduled run while disk collection is still pending', async () => {
+            let finishReading!: (stats: StatsFs) => void
+            readStats.mockImplementationOnce(
+                () =>
+                    new Promise((resolve) => {
+                        finishReading = resolve
+                    })
+            )
+
+            await jest.advanceTimersByTimeAsync(day * 2)
+            expect(readStats).toHaveBeenCalledTimes(1)
+            expect(request).not.toHaveBeenCalled()
+
+            finishReading(filesystemStats({ bavail: 50 }))
+            await jest.advanceTimersByTimeAsync(day)
+            expect(readStats).toHaveBeenCalledTimes(2)
+            expect(request).toHaveBeenCalledTimes(1)
+        })
+
+        test('keeps the next disk check on schedule while Pro reporting is pending', async () => {
+            readStats.mockResolvedValue(filesystemStats({ bavail: 50 }))
+            request.mockImplementationOnce(() => new Promise(() => {}))
+
+            await jest.advanceTimersByTimeAsync(day * 2)
+            expect(readStats).toHaveBeenCalledTimes(2)
+            expect(request).toHaveBeenCalledTimes(2)
+        })
     })
 
     describe('GET /api/v2/user/system/diskusage', () => {

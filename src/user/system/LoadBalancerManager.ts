@@ -333,12 +333,31 @@ class LoadBalancerManager {
                           )
                         : undefined
 
+                    // Redirect to https when the target domain has a certificate.
+                    // Otherwise an https request goes through a plain http hop.
+                    const redirectDomainHasSsl =
+                        webApp.redirectDomain ===
+                        serverWithSubDomain.publicDomain
+                            ? !!serverWithSubDomain.hasSsl
+                            : (webApp.customDomain || []).some(
+                                  (d) =>
+                                      d.publicDomain ===
+                                          webApp.redirectDomain && !!d.hasSsl
+                              )
+                    const redirectToPath = `${
+                        redirectDomainHasSsl ? 'https' : 'http'
+                    }://${webApp.redirectDomain}`
+                    const redirectStatusCode =
+                        webApp.redirectDomainStatusCode === 301 ? 301 : 302
+
                     if (
                         webApp.redirectDomain &&
                         serverWithSubDomain.publicDomain !==
                             webApp.redirectDomain
                     ) {
-                        serverWithSubDomain.redirectToPath = `http://${webApp.redirectDomain}`
+                        serverWithSubDomain.redirectToPath = redirectToPath
+                        serverWithSubDomain.redirectStatusCode =
+                            redirectStatusCode
                     }
 
                     serverWithSubDomain.gzipOn =
@@ -379,7 +398,9 @@ class LoadBalancerManager {
                                 newServerBlock.publicDomain !==
                                     webApp.redirectDomain
                             ) {
-                                newServerBlock.redirectToPath = `http://${webApp.redirectDomain}`
+                                newServerBlock.redirectToPath = redirectToPath
+                                newServerBlock.redirectStatusCode =
+                                    redirectStatusCode
                             }
                             servers.push(newServerBlock)
                         }

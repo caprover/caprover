@@ -7,6 +7,10 @@ import {
 import { OneClickAppValuePair } from '../../models/OneClickApp'
 import Utils from '../../utils/Utils'
 import composeAppConfig from '../../utils/ComposeAppConfig'
+import DockerComposeToServiceOverride, {
+    ComposeExecutionSemantics,
+    resolveComposeExecutionSemantics,
+} from '../../utils/DockerComposeToServiceOverride'
 import ServiceManager from '../ServiceManager'
 import OneClickAppDeploymentHelper from './OneClickAppDeploymentHelper'
 export const ONE_CLICK_APP_NAME_VAR_NAME = '$$cap_appname'
@@ -31,6 +35,17 @@ function replaceWith(
     return mainString.split(replaceThis).join(withThis)
 }
 
+// Values are inserted into the stringified template, so they must be valid inside a JSON string.
+// Values that already are, including ones escaped by hand such as \", are kept as they are.
+function escapeForJsonString(value: string) {
+    try {
+        JSON.parse(`"${value}"`)
+        return value
+    } catch (error) {
+        return JSON.stringify(value).slice(1, -1)
+    }
+}
+
 export default class OneClickAppDeployManager {
     private deploymentHelper: OneClickAppDeploymentHelper
     private template: IOneClickTemplate | undefined
@@ -49,7 +64,8 @@ export default class OneClickAppDeployManager {
 
     startDeployProcess(
         template: IOneClickTemplate,
-        valuesArray: OneClickAppValuePair[] = []
+        valuesArray: OneClickAppValuePair[] = [],
+        templateName?: string
     ) {
         const self = this
         let stringified = JSON.stringify(template)
@@ -82,7 +98,7 @@ export default class OneClickAppDeployManager {
             const element = template.caproverOneClickApp.variables[index]
             stringified = replaceWith(
                 element.id,
-                values[element.id] || '',
+                escapeForJsonString(values[element.id] || ''),
                 stringified
             )
         }
@@ -99,7 +115,12 @@ export default class OneClickAppDeployManager {
         }
 
         // Validate every service before dependency sorting or creating resources.
+        let executionSemantics: ComposeExecutionSemantics
         try {
+            executionSemantics = resolveComposeExecutionSemantics(
+                this.template!.captainVersion,
+                templateName
+            )
             const services = this.template!.services
             if (
                 !services ||
@@ -110,6 +131,13 @@ export default class OneClickAppDeployManager {
             }
             for (const [name, service] of Object.entries(services)) {
                 composeAppConfig(service, `services.${name}`)
+                // Validate command/entrypoint syntax and Swarm compatibility upfront;
+                // the override YAML is generated later during each app's configuration step.
+                DockerComposeToServiceOverride.convertUnconsumedComposeParametersToServiceOverride(
+                    service,
+                    executionSemantics,
+                    `services.${name}`
+                )
             }
         } catch (error) {
             this.onDeploymentStateChanged({
@@ -180,7 +208,8 @@ export default class OneClickAppDeployManager {
                         appToDeploy.appName,
                         appToDeploy.service,
                         capAppName,
-                        projectMemoryCache
+                        projectMemoryCache,
+                        executionSemantics
                     )
                 )
             }
@@ -266,7 +295,10 @@ export default class OneClickAppDeployManager {
 
                 const service = servicesMap[appName]
 
-                const dependsOn = service.depends_on || []
+                const rawDependsOn = service.depends_on || []
+                const dependsOn = Array.isArray(rawDependsOn)
+                    ? rawDependsOn
+                    : Object.keys(rawDependsOn)
 
                 for (let index = 0; index < dependsOn.length; index++) {
                     const element = dependsOn[index]
@@ -309,7 +341,8 @@ export default class OneClickAppDeployManager {
         appName: string,
         dockerComposeService: IDockerComposeService,
         capAppName: string,
-        projectMemoryCache: { projectId: string }
+        projectMemoryCache: { projectId: string },
+        executionSemantics: ComposeExecutionSemantics
     ): IDeploymentStep[] {
         const promises: IDeploymentStep[] = []
         const self = this
@@ -331,7 +364,8 @@ export default class OneClickAppDeployManager {
                 return self.deploymentHelper.createConfigurationPromise(
                     appName,
                     dockerComposeService,
-                    capAppName
+                    capAppName,
+                    executionSemantics
                 )
             },
         })

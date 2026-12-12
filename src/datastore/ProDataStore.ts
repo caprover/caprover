@@ -1,4 +1,4 @@
-import configstore = require('configstore')
+import type { StoreOperations } from './ShadowConfigStore'
 import { v4 as uuid } from 'uuid'
 import { IProConfig } from '../models/IProFeatures'
 import ProManagerUtils from '../user/pro/ProManagerUtils'
@@ -15,7 +15,7 @@ function getDataKey(key: string) {
 }
 
 class ProDataStore {
-    constructor(private data: configstore) {}
+    constructor(private data: StoreOperations) {}
 
     isOtpEnabled(): Promise<boolean> {
         const self = this
@@ -38,19 +38,22 @@ class ProDataStore {
         })
     }
 
+    getExistingInstallationId() {
+        const self = this
+        return Promise.resolve().then(function () {
+            return `${self.data.get(getDataKey(INSTALLATION_ID)) || ''}`
+        })
+    }
+
     getInstallationId() {
         const self = this
-        return Promise.resolve()
-            .then(function () {
-                return `${self.data.get(getDataKey(INSTALLATION_ID)) || ''}`
-            })
-            .then(function (installationId) {
-                if (installationId) return installationId
+        return self.getExistingInstallationId().then(function (installationId) {
+            if (installationId) return installationId
 
-                const newId = uuid()
-                self.data.set(getDataKey(INSTALLATION_ID), newId)
-                return newId
-            })
+            const newId = uuid()
+            self.data.set(getDataKey(INSTALLATION_ID), newId)
+            return newId
+        })
     }
 
     clearAllProConfigs() {
