@@ -2,8 +2,10 @@
 
 Available as `edge`
 
-- New: Added support for to optionally choose 302 redirect [PR-2562](https://github.com/caprover/caprover/pull/2562) [PR-281](https://github.com/caprover/caprover-frontend/pull/281)
-- Improved: Docker Compose deployments now support standard `command` and `entrypoint` semantics. Introduced One-Click App v5 template support while preserving compatibility with existing v4 templates and previously deployed applications. Third-party One-Click App maintainers adopting `captainVersion: 5` should migrate intentional legacy entrypoint overrides from `command` to `entrypoint` [PR-2561](https://github.com/caprover/caprover/pull/2561)
+## [1.17.0] - 2026-12-11
+
+- New: Choose a 301 or 302 status code for app domain redirects [PR-2562](https://github.com/caprover/caprover/pull/2562) [PR-281](https://github.com/caprover/caprover-frontend/pull/281)
+- Improved: Docker Compose deployments now support standard `command` and `entrypoint` semantics. Introduced One-Click App v5 template support while preserving compatibility with existing v4 templates and previously deployed applications. Third-party One-Click App maintainers adopting `captainVersion: 5` should migrate intentional legacy entrypoint overrides from `command` to `entrypoint` [PR-2561](https://github.com/caprover/caprover/pull/2561) [PR-287](https://github.com/caprover/caprover-frontend/pull/287)
 - Improved: Redesigned the app Deployment tab with an active deployment summary, paginated history, build logs, and organized deployment controls with improved visual hierarchy [PR-276](https://github.com/caprover/caprover-frontend/pull/276) [PR-279](https://github.com/caprover/caprover-frontend/pull/279) [PR-280](https://github.com/caprover/caprover-frontend/pull/280)
 - Improved: Added an authentication method selector for Git deployments supporting public repositories, HTTPS credentials, and SSH deploy keys [PR-278](https://github.com/caprover/caprover-frontend/pull/278)
 - Improved: Made the Apps table sortable by configured instance count, with running instances breaking ties [PR-275](https://github.com/caprover/caprover-frontend/pull/275)
@@ -16,9 +18,11 @@ Available as `edge`
 - Fixed: Dashboard and Teal Zen layout backgrounds using light colors in dark mode [PR-274](https://github.com/caprover/caprover-frontend/pull/274) [PR-2550](https://github.com/caprover/caprover/pull/2550)
 - Security: Use cryptographically secure randomness for generated One-Click App secrets while preserving existing placeholder syntax, character format, and length [PR-282](https://github.com/caprover/caprover-frontend/pull/282)
 - Security: Removed embedded HTTP(S) Git credentials from cloned repository and submodule remote URLs before Docker builds. [PR-2563](https://github.com/caprover/caprover/pull/2563)
+- Improved: Updated dashboard layouts, status indicators, and translations.
+- Internal: Updated backend dependencies and added node count, app count, self-hosted registry status, and Netdata status to startup analytics [PR-2585](https://github.com/caprover/caprover/pull/2585)
 - Internal: Added datastore shadow validation and anonymous comparison metrics. Configstore remains authoritative; disable shadow mode with `CAPROVER_DISABLE_DATASTORE_SHADOW=true` [PR-2576](https://github.com/caprover/caprover/pull/2576)
 - Improved: Preserve a configuration backup until CapRover has run for 10 minutes after startup.
-- New: Added daily low disk space email alerts for CapRover Pro subscribers, using the existing warning and critical disk severity thresholds [PR-2582](https://github.com/caprover/caprover/pull/2582)
+- New: Added daily low disk space email alerts for CapRover Pro subscribers, using the existing warning and critical disk severity thresholds [PR-2582](https://github.com/caprover/caprover/pull/2582) [PR-288](https://github.com/caprover/caprover-frontend/pull/288)
 - Security: Cluster node setup and multi-node restore use the bundled OpenSSH client, enabling hybrid post-quantum SSH key exchange with compatible servers while retaining classical key exchange fallback. PuTTY PPK keys must be converted to OpenSSH format, and legacy SSH servers may require an upgrade [PR-2586](https://github.com/caprover/caprover/pull/2586)
 
 ## [1.16.2] - 2026-12-03
