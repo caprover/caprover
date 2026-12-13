@@ -2,6 +2,8 @@
 
 Available as `edge`
 
+- Fixed: App logs could hang indefinitely when Docker Swarm stopped responding. CapRover now retries with fewer log lines.
+
 ## [1.17.0] - 2026-12-11
 
 - New: Choose a 301 or 302 status code for app domain redirects [PR-2562](https://github.com/caprover/caprover/pull/2562) [PR-281](https://github.com/caprover/caprover-frontend/pull/281)

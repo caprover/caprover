@@ -972,7 +972,7 @@ class ServiceManager {
         this.buildLogsManager.getAppBuildLogs(appName).onBuildFailed(error)
     }
 
-    getAppLogs(appName: string, encoding: string) {
+    getAppLogs(appName: string, encoding: string, signal: AbortSignal) {
         const dockerApi = this.dockerApi
         const dataStore = this.dataStore
         let serviceName: string
@@ -988,7 +988,8 @@ class ServiceManager {
                 return dockerApi.getLogForService(
                     serviceName,
                     CaptainConstants.configs.appLogSize,
-                    encoding
+                    encoding,
+                    signal
                 )
             })
     }

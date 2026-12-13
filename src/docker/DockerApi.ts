@@ -117,6 +117,7 @@ export interface CreateContainerParams {
 
 class DockerApi {
     private dockerode: Docker
+    private reducedLogTailServices = new Set<string>()
 
     public dockerNeedsUpdate = false
 
@@ -1800,21 +1801,41 @@ class DockerApi {
             })
     }
 
-    getLogForService(serviceName: string, tailCount: number, encoding: string) {
+    getLogForService(
+        serviceName: string,
+        tailCount: number,
+        encoding: string,
+        signal: AbortSignal
+    ): Promise<string> {
         const self = this
+        const reduced = self.reducedLogTailServices
+        const fallbackTail = 100
+        const tail = reduced.has(serviceName)
+            ? Math.min(tailCount, fallbackTail)
+            : tailCount
+        const timeout = AbortSignal.timeout(3000)
+        const abortSignal = AbortSignal.any([signal, timeout])
+
         return Promise.resolve() //
             .then(function () {
-                return self.dockerode
-                    .getService(serviceName) //
-                    .logs({
-                        tail: tailCount,
-                        follow: false,
-                        timestamps:
-                            !!CaptainConstants.configs
-                                .enableDockerLogsTimestamp,
-                        stdout: true,
-                        stderr: true,
-                    })
+                abortSignal.throwIfAborted()
+                const logs = self.dockerode.getService(serviceName).logs({
+                    tail,
+                    follow: false,
+                    timestamps:
+                        !!CaptainConstants.configs.enableDockerLogsTimestamp,
+                    stdout: true,
+                    stderr: true,
+                    abortSignal,
+                })
+
+                // Dockerode can leave its promise pending if the response closes mid-body.
+                const aborted = new Promise<never>(function (_, reject) {
+                    abortSignal.onabort = () => reject(abortSignal.reason)
+                })
+                return Promise.race([logs, aborted]).finally(function () {
+                    abortSignal.onabort = null
+                })
             })
             .then(function (data) {
                 if (Buffer.isBuffer(data)) {
@@ -1823,6 +1844,30 @@ class DockerApi {
 
                 throw new Error(
                     'Logs are not instance of Buffer! Cannot be parsed!!'
+                )
+            })
+            .catch(function (error) {
+                if (
+                    signal.aborted ||
+                    !timeout.aborted ||
+                    tail <= fallbackTail
+                ) {
+                    throw error
+                }
+
+                // Avoid starting another stalled Swarm log request on every dashboard poll.
+                if (!reduced.has(serviceName)) {
+                    reduced.add(serviceName)
+                    setTimeout(
+                        () => reduced.delete(serviceName),
+                        60_000
+                    ).unref()
+                }
+                return self.getLogForService(
+                    serviceName,
+                    fallbackTail,
+                    encoding,
+                    signal
                 )
             })
     }
