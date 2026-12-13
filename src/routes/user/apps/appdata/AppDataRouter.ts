@@ -21,7 +21,8 @@ router.get('/:appName/logs', function (req, res, next) {
             const encoding = req.query.encoding as string
             return serviceManager.getAppLogs(
                 appName,
-                encoding ? encoding : 'ascii'
+                encoding ? encoding : 'ascii',
+                req.signal
             )
         })
         .then(function (logs) {
@@ -32,7 +33,11 @@ router.get('/:appName/logs', function (req, res, next) {
             baseApi.data = { logs }
             res.send(baseApi)
         })
-        .catch(ApiStatusCodes.createCatcher(res))
+        .catch(function (error) {
+            if (!req.signal.aborted) {
+                ApiStatusCodes.createCatcher(res)(error)
+            }
+        })
 })
 
 router.get('/:appName/', function (req, res, next) {

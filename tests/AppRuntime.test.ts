@@ -1,7 +1,7 @@
 import configstore = require('configstore')
 import express = require('express')
 import { createServer } from 'node:http'
-import type { Server } from 'node:http'
+import type { Server, ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import ApiStatusCodes from '../src/api/ApiStatusCodes'
 import AppsDataStore from '../src/datastore/AppsDataStore'
@@ -304,6 +304,10 @@ describe('authenticated runtime routes through the real Docker client', () => {
     let definitions: IAllAppDefinitions
     let engineFailure: string | undefined
     let requests: URL[]
+    let logsUrl: string
+    const sendLogs = jest.fn((res: ServerResponse) => {
+        res.end('ok')
+    })
 
     beforeEach(async () => {
         authorized = true
@@ -325,6 +329,10 @@ describe('authenticated runtime routes through the real Docker client', () => {
                         message: 'private Docker connection details',
                     })
                 )
+                return
+            }
+            if (resource === 'logs') {
+                sendLogs(res)
                 return
             }
             const data =
@@ -381,7 +389,9 @@ describe('authenticated runtime routes through the real Docker client', () => {
                 resolve(listening)
             )
         })
-        url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/v2/user/apps/runtime`
+        const appsUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/v2/user/apps`
+        url = appsUrl + '/runtime'
+        logsUrl = appsUrl + '/appData/website/logs'
     })
 
     afterEach(async () => {
@@ -396,6 +406,91 @@ describe('authenticated runtime routes through the real Docker client', () => {
             )
         )
         jest.restoreAllMocks()
+    })
+
+    function stallLogResponse(controller: AbortController) {
+        return new Promise<void>((resolve) => {
+            sendLogs.mockImplementationOnce((res) => {
+                res.once('close', resolve)
+                res.write('partial', () => controller.abort())
+            })
+        })
+    }
+
+    test('cancels a partial log response and reduces only that service on subsequent polls', async () => {
+        const deadline = new AbortController()
+        jest.spyOn(AbortSignal, 'timeout').mockReturnValueOnce(deadline.signal)
+        const closed = stallLogResponse(deadline)
+        const response = await fetch(logsUrl + '?encoding=hex')
+        expect(await response.json()).toMatchObject({
+            status: ApiStatusCodes.STATUS_OK,
+            data: { logs: '6f6b' },
+        })
+        await closed
+        const nextPoll = await fetch(logsUrl)
+        expect((await nextPoll.json()).data.logs).toBe('ok')
+        definitions.legacy = appDefinition({ isLegacyAppName: true })
+        await fetch(logsUrl.replace('website', 'legacy'))
+        expect(requests.map((r) => r.searchParams.get('tail'))).toEqual([
+            '500',
+            '100',
+            '100',
+            '500',
+        ])
+        expect(requests[3].pathname).toBe(
+            '/v1.47/services/srv-captain--legacy/logs'
+        )
+        expect(Object.fromEntries(requests[1].searchParams)).toEqual({
+            tail: '100',
+            follow: 'false',
+            timestamps: 'true',
+            stdout: 'true',
+            stderr: 'true',
+        })
+    })
+
+    test.each([
+        { configured: 500, expected: ['500', '100'] },
+        { configured: 25, expected: ['25'] },
+    ])(
+        'bounds stalled requests with appLogSize=$configured',
+        async ({ configured, expected }) => {
+            jest.replaceProperty(
+                CaptainConstants.configs,
+                'appLogSize',
+                configured
+            )
+            const timeout = jest.spyOn(AbortSignal, 'timeout')
+            for (let i = 0; i < expected.length; i++) {
+                const deadline = new AbortController()
+                timeout.mockReturnValueOnce(deadline.signal)
+                sendLogs.mockImplementationOnce(() => deadline.abort())
+            }
+            expect((await fetch(logsUrl)).status).toBe(500)
+            expect(requests.map((r) => r.searchParams.get('tail'))).toEqual(
+                expected
+            )
+        }
+    )
+
+    test('does not retry an ordinary Docker logs error', async () => {
+        engineFailure = 'logs'
+        expect((await fetch(logsUrl)).status).toBe(500)
+        expect(requests).toHaveLength(1)
+    })
+
+    test('disconnecting cancels the Docker log request without a retry', async () => {
+        const client = new AbortController()
+        const closed = stallLogResponse(client)
+        await expect(
+            fetch(logsUrl, { signal: client.signal })
+        ).rejects.toMatchObject({ name: 'AbortError' })
+        await closed
+        await fetch(logsUrl)
+        expect(requests.map((r) => r.searchParams.get('tail'))).toEqual([
+            '500',
+            '500',
+        ])
     })
 
     test('returns the collection envelope and uses the applied target', async () => {
