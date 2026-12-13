@@ -3,6 +3,7 @@
 Available as `edge`
 
 - Fixed: App logs could hang indefinitely when Docker Swarm stopped responding. CapRover now retries with fewer log lines.
+- Fixed: Dashboard sidebar links now support opening pages in new tabs using middle-click, Ctrl/Cmd-click, or the browser context menu [PR-291](https://github.com/caprover/caprover-frontend/pull/291)
 
 ## [1.17.0] - 2026-12-11
 
