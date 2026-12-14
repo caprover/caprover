@@ -258,7 +258,7 @@ describe('reportAnalyticsOnAppDeploy', () => {
                 ['restart'],
             ],
         ] as [string, string, number | undefined, string[]][])(
-            'handles entrypoint analytics for %s without leaking values',
+            'handles entrypoint and caproverExtra analytics for %s without leaking values',
             (_label, templateName, captainVersion, expectedUnused) => {
                 const template = {
                     ...(captainVersion !== undefined ? { captainVersion } : {}),
@@ -267,6 +267,10 @@ describe('reportAnalyticsOnAppDeploy', () => {
                             image: 'nginx:latest',
                             entrypoint: ['/bin/sh', '-ec'],
                             command: ['echo secret-password'],
+                            caproverExtra: {
+                                containerHttpPort: 8080,
+                                unknownOption: 'secret-password',
+                            },
                             restart: 'always',
                         },
                     },

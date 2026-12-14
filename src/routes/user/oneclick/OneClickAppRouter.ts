@@ -11,6 +11,7 @@ import {
 import OneClickAppDeployManager from '../../../user/oneclick/OneClickAppDeployManager'
 import { OneClickDeploymentJobRegistry } from '../../../user/oneclick/OneClickDeploymentJobRegistry'
 import CaptainConstants from '../../../utils/CaptainConstants'
+import { getDockerComposeCapabilities } from '../../../utils/DockerComposeCapabilities'
 import {
     ComposeExecutionSemantics,
     DOCKER_COMPOSE_TEMPLATE_NAME,
@@ -27,22 +28,6 @@ const LEGACY_CATALOG_VERSION = 'v4'
 const HEADERS = {} as any
 HEADERS[CaptainConstants.headerCapRoverVersion] =
     CaptainConstants.configs.version
-
-const LEGACY_CONSUMED_DOCKER_SERVICE_FIELDS = [
-    'image',
-    'environment',
-    'ports',
-    'volumes',
-    'depends_on',
-    'hostname',
-    'command',
-    'cap_add',
-]
-
-const STANDARD_CONSUMED_DOCKER_SERVICE_FIELDS = [
-    ...LEGACY_CONSUMED_DOCKER_SERVICE_FIELDS,
-    'entrypoint',
-]
 
 function fetchCatalogResource(baseUrl: string, resourcePath: string) {
     const getVersion = (version: 'v5' | 'v4') => {
@@ -459,16 +444,14 @@ export function reportAnalyticsOnAppDeploy(
             executionSemantics = 'legacy'
         }
 
-        const consumedFields =
-            executionSemantics === 'standard'
-                ? STANDARD_CONSUMED_DOCKER_SERVICE_FIELDS
-                : LEGACY_CONSUMED_DOCKER_SERVICE_FIELDS
+        const { serviceFields } =
+            getDockerComposeCapabilities(executionSemantics)
 
         if (template?.services) {
             Object.values(template.services).forEach((service: any) => {
                 if (service && typeof service === 'object') {
                     Object.keys(service).forEach((key) => {
-                        if (!consumedFields.includes(key)) {
+                        if (!serviceFields.includes(key)) {
                             // log the unused keys so that we can track what to add next
                             if (!unusedDockerServiceFieldNames.includes(key)) {
                                 unusedDockerServiceFieldNames.push(key)
