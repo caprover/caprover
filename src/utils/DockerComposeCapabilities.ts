@@ -4,7 +4,20 @@ import type { ComposeExecutionSemantics } from './DockerComposeToServiceOverride
 type FieldSupport = 'both' | 'standard' | 'ignored'
 type CapRoverExtra = NonNullable<IDockerComposeService['caproverExtra']>
 
-// Classify every modeled key by what deployment consumes, independent of value syntax.
+// When changing either map, update the frontend's consumedServiceFields and
+// consumedExtraFields to match standard Compose support. TypeScript checks only
+// the backend model, so verify the frontend's ignored-field warnings separately.
+// https://github.com/caprover/caprover-frontend/blob/master/src/utils/dockerComposeFields.ts
+//
+// Classify keys by what deployment consumes, independent of value syntax.
+// Image, persistent app registration and caproverExtra
+// https://github.com/caprover/caprover/blob/master/src/user/oneclick/OneClickAppDeploymentHelper.ts
+// Environment, volumes and ports
+// https://github.com/caprover/caprover/blob/master/src/utils/ComposeAppConfig.ts
+// depends_on (deployment order only)
+// https://github.com/caprover/caprover/blob/master/src/user/oneclick/OneClickAppDeployManager.ts
+// Hostname, cap_add, command and entrypoint
+// https://github.com/caprover/caprover/blob/master/src/utils/DockerComposeToServiceOverride.ts
 const serviceFields = {
     image: 'both',
     volumes: 'both',
