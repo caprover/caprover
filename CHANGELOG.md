@@ -2,6 +2,7 @@
 
 Available as `edge`
 
+- Improved: Added a Refresh action when app data is unavailable and a Create App button on the empty Overview page [PR-293](https://github.com/caprover/caprover-frontend/pull/293)
 - Fixed: App logs could hang indefinitely when Docker Swarm stopped responding. CapRover now retries with fewer log lines.
 - Fixed: Dashboard sidebar links now support opening pages in new tabs using middle-click, Ctrl/Cmd-click, or the browser context menu [PR-291](https://github.com/caprover/caprover-frontend/pull/291)
 
