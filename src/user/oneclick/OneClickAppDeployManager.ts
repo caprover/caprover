@@ -370,6 +370,21 @@ export default class OneClickAppDeployManager {
             },
         })
 
+        if (
+            composeAppConfig(dockerComposeService, `services.${appName}`)
+                .seedFiles?.length
+        ) {
+            promises.push({
+                stepName: `Writing seed files for ${appName}`,
+                stepPromise: function () {
+                    return self.deploymentHelper.createSeedFilesPromise(
+                        appName,
+                        dockerComposeService
+                    )
+                },
+            })
+        }
+
         promises.push({
             stepName: `Deploying ${appName} (might take up to a minute)`,
             stepPromise: function () {

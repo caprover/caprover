@@ -292,3 +292,114 @@ ports:
         ).toThrow(`services.app.${path}:`)
     })
 })
+
+describe('volume seedFiles', () => {
+    const volume = (seedFiles: unknown) =>
+        ({
+            type: 'volume',
+            source: 'data',
+            target: '/data',
+            seedFiles,
+        }) as any
+
+    test('collects seed files of named volumes with their mount path', () => {
+        expect(
+            composeAppConfig({
+                volumes: [
+                    volume([
+                        { path: 'config/app.conf', content: 'hello' },
+                        {
+                            path: 'init.sql',
+                            content: '',
+                            mode: '0600',
+                            uid: '1000',
+                            gid: 1000,
+                        },
+                    ]),
+                    'other:/other',
+                    { type: 'bind', source: '/srv', target: '/srv' },
+                ],
+            })
+        ).toEqual({
+            envVars: [],
+            volumes: [
+                { volumeName: 'data', containerPath: '/data' },
+                { volumeName: 'other', containerPath: '/other' },
+                { hostPath: '/srv', containerPath: '/srv' },
+            ],
+            ports: [],
+            seedFiles: [
+                {
+                    volumeName: 'data',
+                    containerPath: '/data',
+                    files: [
+                        { path: 'config/app.conf', content: 'hello' },
+                        {
+                            path: 'init.sql',
+                            content: '',
+                            mode: '0600',
+                            uid: '1000',
+                            gid: 1000,
+                        },
+                    ],
+                },
+            ],
+        })
+    })
+
+    test('templates without seedFiles produce the same config as before', () => {
+        const long = { type: 'volume' as const, source: 'data', target: '/d' }
+        expect(composeAppConfig({ volumes: [long] })).toEqual({
+            envVars: [],
+            volumes: [{ volumeName: 'data', containerPath: '/d' }],
+            ports: [],
+        })
+    })
+
+    test.each([
+        [
+            { volumes: [volume('a.txt')] },
+            'service.volumes[0].seedFiles: expected a list of objects',
+        ],
+        [
+            {
+                volumes: [
+                    {
+                        ...volume([{ path: 'a', content: 'x' }]),
+                        extra: 'x',
+                    },
+                ],
+            },
+            'extra',
+        ],
+        [
+            { volumes: [{ ...volume([]), source: '/srv', type: 'bind' }] },
+            'service.volumes[0].seedFiles: only supported on named volumes',
+        ],
+        [
+            { volumes: [{ ...volume([]), type: 'bind', source: '/srv' }] },
+            'only supported on named volumes',
+        ],
+        [
+            { volumes: [volume([{ path: '/abs/a', content: 'x' }])] },
+            'seedFiles[0].path: expected a path relative to the volume root',
+        ],
+        [
+            { volumes: [volume([{ path: '../a', content: 'x' }])] },
+            'relative to the volume root',
+        ],
+        [{ volumes: [volume([{ path: 'a' }])] }, 'seedFiles[0].content'],
+        [
+            { volumes: [volume([{ path: 'a', content: 'x', uid: 'root' }])] },
+            'seedFiles[0].uid',
+        ],
+        [
+            { volumes: [volume([{ path: 'a', content: 'x', mode: 'rwx' }])] },
+            'seedFiles[0].mode',
+        ],
+    ])('rejects malformed seedFiles %j', (service, message) => {
+        expect(() =>
+            composeAppConfig(service as IDockerComposeService)
+        ).toThrow(message)
+    })
+})

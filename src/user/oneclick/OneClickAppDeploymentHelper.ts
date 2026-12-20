@@ -1,3 +1,4 @@
+import DockerApi from '../../docker/DockerApi'
 import DataStore from '../../datastore/DataStore'
 import { uploadCaptainDefinitionContent as uploadCaptainDefinitionContentHandler } from '../../handlers/users/apps/appdata/AppDataHandler'
 import {
@@ -6,9 +7,12 @@ import {
     updateAppDefinition,
 } from '../../handlers/users/apps/appdefinition/AppDefinitionHandler'
 import { registerProject } from '../../handlers/users/ProjectHandler'
-import { IAppDef } from '../../models/AppDefinition'
+import { IAppDef, IAppEnvVar } from '../../models/AppDefinition'
 import { ICaptainDefinition } from '../../models/ICaptainDefinition'
-import { IDockerComposeService } from '../../models/IOneClickAppModels'
+import {
+    IDockerComposeService,
+    IOneClickSeedFile,
+} from '../../models/IOneClickAppModels'
 import { ProjectDefinition } from '../../models/ProjectDefinition'
 import DockerComposeToServiceOverride, {
     ComposeExecutionSemantics,
@@ -16,6 +20,33 @@ import DockerComposeToServiceOverride, {
 import composeAppConfig from '../../utils/ComposeAppConfig'
 import Utils from '../../utils/Utils'
 import ServiceManager from '../ServiceManager'
+import CaptainConstants from '../../utils/CaptainConstants'
+
+// Paths and contents are passed as environment variables, so they never need shell escaping.
+export function buildSeedFilesContainerCommand(
+    containerPath: string,
+    seedFiles: IOneClickSeedFile[]
+) {
+    const command: string[] = []
+    const env: IAppEnvVar[] = []
+    seedFiles.forEach((file, index) => {
+        env.push(
+            {
+                key: `CAP_SEED_PATH_${index}`,
+                value: `${containerPath}/${file.path}`,
+            },
+            { key: `CAP_SEED_FILE_${index}`, value: file.content }
+        )
+        command.push(
+            `f="$CAP_SEED_PATH_${index}"; mkdir -p "$(dirname "$f")"`,
+            // Never overwrite a file that already exists in the volume
+            `[ -e "$f" ] || { printf '%s' "$CAP_SEED_FILE_${index}" > "$f";${
+                file.mode !== undefined ? ` chmod ${file.mode} "$f";` : ''
+            }${file.uid !== undefined ? ` chown ${file.uid}:${file.gid ?? file.uid} "$f";` : ''} }`
+        )
+    })
+    return { command: ['sh', '-c', command.join('\n')], env }
+}
 
 class ApiManager {
     constructor(
@@ -48,6 +79,17 @@ class ApiManager {
     getAllApps() {
         return getAllAppDefinitions(this.dataStore, this.serviceManager)
     }
+    getAppDefinition(appName: string) {
+        return this.getAllApps().then(function (result) {
+            const appDef = (result.data.appDefinitions as IAppDef[]).find(
+                (element) => element.appName === appName
+            )
+            if (!appDef) {
+                throw new Error(`App ${appName} was not found!!`)
+            }
+            return appDef
+        })
+    }
     updateConfigAndSave(appName: string, appDef: IAppDef) {
         return updateAppDefinition({ appName, ...appDef }, this.serviceManager)
     }
@@ -74,8 +116,69 @@ class ApiManager {
 export default class OneClickAppDeploymentHelper {
     private apiManager: ApiManager
 
-    constructor(dataStore: DataStore, serviceManager: ServiceManager) {
+    constructor(
+        private dataStore: DataStore,
+        serviceManager: ServiceManager
+    ) {
         this.apiManager = new ApiManager(dataStore, serviceManager)
+    }
+
+    /**
+     * Writes the seed files of the service into their volumes. Runs only during the very first deployment:
+     * it is not part of the app definition, so the files are never recreated or overwritten afterwards.
+     */
+    createSeedFilesPromise(
+        appName: string,
+        dockerComposeService: IDockerComposeService
+    ) {
+        const self = this
+        return Promise.resolve().then(function () {
+            const seedFiles = composeAppConfig(
+                dockerComposeService,
+                `services.${appName}`
+            ).seedFiles
+            if (!seedFiles?.length) {
+                return
+            }
+            if (!dockerComposeService.image) {
+                throw new Error(
+                    `services.${appName}.image: an image is required to write seedFiles into volumes`
+                )
+            }
+            const imageName = dockerComposeService.image
+            return self.apiManager
+                .getAppDefinition(appName)
+                .then(function (appDef) {
+                    return seedFiles.reduce(function (promise, volume) {
+                        return promise.then(function () {
+                            const { command, env } =
+                                buildSeedFilesContainerCommand(
+                                    volume.containerPath,
+                                    volume.files
+                                )
+                            return DockerApi.get().createContainer({
+                                imageName,
+                                command,
+                                volumes: [
+                                    {
+                                        volumeName: self.dataStore
+                                            .getAppsDataStore()
+                                            .getVolumeName(
+                                                volume.volumeName,
+                                                !!appDef.isLegacyAppName
+                                            ),
+                                        containerPath: volume.containerPath,
+                                    },
+                                ],
+                                network: CaptainConstants.captainNetworkName,
+                                arrayOfEnvKeyAndValue: env,
+                                sticky: false,
+                                wait: true,
+                            })
+                        })
+                    }, Promise.resolve())
+                })
+        })
     }
 
     createRegisterPromise(

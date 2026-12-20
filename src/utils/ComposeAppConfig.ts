@@ -1,13 +1,19 @@
 import { isDockerVolumeNameAllowed } from '../datastore/AppsDataStore'
 import { IAppDef, IAppPort, IAppVolume } from '../models/AppDefinition'
-import { IDockerComposeService } from '../models/IOneClickAppModels'
+import {
+    IDockerComposeService,
+    IOneClickSeedFile,
+    IOneClickVolumeSeedFiles,
+} from '../models/IOneClickAppModels'
 
 // Compose syntax: https://docs.docker.com/reference/compose-file/services/
 // Convert only fields represented by CapRover's existing app definition.
 export default function composeAppConfig(
     service: IDockerComposeService,
     path = 'service'
-): Pick<IAppDef, 'envVars' | 'volumes' | 'ports'> {
+): Pick<IAppDef, 'envVars' | 'volumes' | 'ports'> & {
+    seedFiles?: IOneClickVolumeSeedFiles[]
+} {
     if (!service || typeof service !== 'object' || Array.isArray(service)) {
         throw new Error(`${path}: expected a service mapping`)
     }
@@ -55,6 +61,7 @@ export default function composeAppConfig(
             `${path}.volumes: expected a list of strings or objects`
         )
     }
+    const seedFiles: IOneClickVolumeSeedFiles[] = []
     const appVolumes = volumes.map((entry, index): IAppVolume => {
         const entryPath = `${path}.volumes[${index}]`
         let source: string
@@ -79,9 +86,38 @@ export default function composeAppConfig(
         ) {
             checkKeys(
                 entry,
-                ['type', 'source', 'target', 'read_only'],
+                ['type', 'source', 'target', 'read_only', 'seedFiles'],
                 entryPath
             )
+            if (entry.seedFiles !== undefined) {
+                const filesPath = `${entryPath}.seedFiles`
+                if (
+                    !Array.isArray(entry.seedFiles) ||
+                    entry.seedFiles.some(
+                        (file) =>
+                            !file ||
+                            typeof file !== 'object' ||
+                            Array.isArray(file)
+                    )
+                ) {
+                    throw new Error(`${filesPath}: expected a list of objects`)
+                }
+                if (
+                    entry.type !== 'volume' ||
+                    !isDockerVolumeNameAllowed(entry.source)
+                ) {
+                    throw new Error(
+                        `${filesPath}: only supported on named volumes`
+                    )
+                }
+                seedFiles.push({
+                    volumeName: entry.source,
+                    containerPath: entry.target,
+                    files: entry.seedFiles.map((file, fileIndex) =>
+                        seedFile(file, `${filesPath}[${fileIndex}]`)
+                    ),
+                })
+            }
             if (entry.read_only !== undefined && entry.read_only !== false) {
                 throw new Error(
                     `${entryPath}.read_only: read_only mounts are not supported by CapRover`
@@ -178,7 +214,36 @@ export default function composeAppConfig(
         envVars: Array.from(env, ([key, value]) => ({ key, value })),
         volumes: appVolumes,
         ports: appPorts,
+        // Omitted entirely for templates that do not use seedFiles
+        ...(seedFiles.length ? { seedFiles } : {}),
     }
+}
+
+function seedFile(value: IOneClickSeedFile, path: string): IOneClickSeedFile {
+    checkKeys(value, ['path', 'content', 'mode', 'uid', 'gid'], path)
+    const { path: filePath, content, mode, uid, gid } = value
+    if (
+        typeof filePath !== 'string' ||
+        !filePath ||
+        filePath.startsWith('/') ||
+        filePath.split('/').includes('..')
+    ) {
+        throw new Error(
+            `${path}.path: expected a path relative to the volume root`
+        )
+    }
+    if (typeof content !== 'string') {
+        throw new Error(`${path}.content: expected a string`)
+    }
+    for (const key of ['mode', 'uid', 'gid'] as const) {
+        const fieldValue = value[key]
+        if (fieldValue !== undefined && !/^\d+$/.test(String(fieldValue))) {
+            throw new Error(
+                `${path}.${key}: expected a numeric ${key === 'mode' ? 'mode such as 0644' : 'id'}`
+            )
+        }
+    }
+    return { path: filePath, content, mode, uid, gid }
 }
 
 function checkKeys(value: object, allowed: string[], field: string) {

@@ -18,6 +18,21 @@ export interface IOneClickVariable {
     description?: string
 }
 
+export interface IOneClickSeedFile {
+    // Relative to the root of the volume it belongs to
+    path: string
+    content: string
+    mode?: string | number
+    uid?: string | number
+    gid?: string | number
+}
+
+export interface IOneClickVolumeSeedFiles {
+    volumeName: string
+    containerPath: string
+    files: IOneClickSeedFile[]
+}
+
 export interface IDockerComposeService {
     image?: string
     volumes?: (
@@ -27,6 +42,8 @@ export interface IDockerComposeService {
               source: string
               target: string
               read_only?: boolean
+              // CapRover property, not DockerCompose: written into the named volume once on installation
+              seedFiles?: IOneClickSeedFile[]
           }
     )[]
     ports?: (
