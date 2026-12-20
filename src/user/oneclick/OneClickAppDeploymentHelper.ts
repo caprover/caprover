@@ -27,7 +27,8 @@ export function buildSeedFilesContainerCommand(
     containerPath: string,
     seedFiles: IOneClickSeedFile[]
 ) {
-    const command: string[] = []
+    // A failed write must fail the seeding container instead of being ignored
+    const command: string[] = ['set -e']
     const env: IAppEnvVar[] = []
     seedFiles.forEach((file, index) => {
         env.push(
@@ -156,25 +157,41 @@ export default class OneClickAppDeploymentHelper {
                                     volume.containerPath,
                                     volume.files
                                 )
-                            return DockerApi.get().createContainer({
-                                imageName,
-                                command,
-                                volumes: [
-                                    {
-                                        volumeName: self.dataStore
-                                            .getAppsDataStore()
-                                            .getVolumeName(
-                                                volume.volumeName,
-                                                !!appDef.isLegacyAppName
-                                            ),
-                                        containerPath: volume.containerPath,
-                                    },
-                                ],
-                                network: CaptainConstants.captainNetworkName,
-                                arrayOfEnvKeyAndValue: env,
-                                sticky: false,
-                                wait: true,
-                            })
+                            return DockerApi.get()
+                                .createContainer({
+                                    imageName,
+                                    command,
+                                    volumes: [
+                                        {
+                                            volumeName: self.dataStore
+                                                .getAppsDataStore()
+                                                .getVolumeName(
+                                                    volume.volumeName,
+                                                    !!appDef.isLegacyAppName
+                                                ),
+                                            containerPath: volume.containerPath,
+                                        },
+                                    ],
+                                    network:
+                                        CaptainConstants.captainNetworkName,
+                                    arrayOfEnvKeyAndValue: env,
+                                    sticky: false,
+                                    wait: true,
+                                })
+                                .then(function (waitResult) {
+                                    const statusCode = (
+                                        waitResult as
+                                            | {
+                                                  StatusCode: number
+                                              }
+                                            | undefined
+                                    )?.StatusCode
+                                    if (statusCode) {
+                                        throw new Error(
+                                            `Writing seed files into volume ${volume.volumeName} of ${appName} failed with exit code ${statusCode}`
+                                        )
+                                    }
+                                })
                         })
                     }, Promise.resolve())
                 })

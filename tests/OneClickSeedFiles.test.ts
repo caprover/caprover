@@ -1,5 +1,7 @@
 jest.mock('../src/docker/DockerApi', () => ({ get: jest.fn() }))
 import DockerApi from '../src/docker/DockerApi'
+import DataStore from '../src/datastore/DataStore'
+import ServiceManager from '../src/user/ServiceManager'
 import { IOneClickSeedFile } from '../src/models/IOneClickAppModels'
 import OneClickAppDeploymentHelper, {
     buildSeedFilesContainerCommand,
@@ -20,6 +22,8 @@ describe('volume seed files command', () => {
                 'sh',
                 '-c',
                 [
+                    // A failed write must fail the container instead of being ignored
+                    'set -e',
                     // Paths and contents travel as env vars, so they need no shell escaping.
                     'f="$CAP_SEED_PATH_0"; mkdir -p "$(dirname "$f")"',
                     '[ -e "$f" ] || { printf \'%s\' "$CAP_SEED_FILE_0" > "$f"; }',
@@ -40,7 +44,7 @@ describe('volume seed files command', () => {
     })
 
     test('seeds named volumes with the app image before deployment', async () => {
-        const createContainer = jest.fn().mockResolvedValue(undefined)
+        const createContainer = jest.fn().mockResolvedValue({ StatusCode: 0 })
         ;(DockerApi.get as jest.Mock).mockReturnValue({ createContainer })
         const appsDataStore = {
             getAppDefinitions: () => ({ app: {} }),
@@ -54,8 +58,8 @@ describe('volume seed files command', () => {
                 getAppsDataStore: () => appsDataStore,
                 getDefaultAppNginxConfig: () => '',
                 getRootDomain: () => 'example.test',
-            } as any,
-            { isAppBuilding: () => false } as any
+            } as unknown as DataStore,
+            { isAppBuilding: () => false } as unknown as ServiceManager
         )
         await helper.createSeedFilesPromise('app', {
             image: 'app:1',
@@ -82,14 +86,46 @@ describe('volume seed files command', () => {
         expect(appsDataStore.getVolumeName).toHaveBeenCalledWith('data', false)
     })
 
+    test('fails the deployment when writing a seed file fails', async () => {
+        const createContainer = jest.fn().mockResolvedValue({ StatusCode: 1 })
+        ;(DockerApi.get as jest.Mock).mockReturnValue({ createContainer })
+        const helper = new OneClickAppDeploymentHelper(
+            {
+                getAppsDataStore: () => ({
+                    getAppDefinitions: () => ({ app: {} }),
+                    getVolumeName: (volumeName: string) => volumeName,
+                }),
+                getDefaultAppNginxConfig: () => '',
+                getRootDomain: () => 'example.test',
+            } as unknown as DataStore,
+            { isAppBuilding: () => false } as unknown as ServiceManager
+        )
+
+        await expect(
+            helper.createSeedFilesPromise('app', {
+                image: 'app:1',
+                volumes: [
+                    {
+                        type: 'volume',
+                        source: 'data',
+                        target: '/data',
+                        seedFiles: files,
+                    },
+                ],
+            })
+        ).rejects.toThrow(
+            'Writing seed files into volume data of app failed with exit code 1'
+        )
+    })
+
     test('does nothing for volumes without seed files', async () => {
         const createContainer = jest.fn()
         ;(DockerApi.get as jest.Mock).mockReturnValue({ createContainer })
         const helper = new OneClickAppDeploymentHelper(
             {
                 getAppsDataStore: () => ({}),
-            } as any,
-            {} as any
+            } as unknown as DataStore,
+            {} as unknown as ServiceManager
         )
         await helper.createSeedFilesPromise('app', {
             image: 'app:1',
@@ -102,8 +138,8 @@ describe('volume seed files command', () => {
         const helper = new OneClickAppDeploymentHelper(
             {
                 getAppsDataStore: () => ({}),
-            } as any,
-            {} as any
+            } as unknown as DataStore,
+            {} as unknown as ServiceManager
         )
         await expect(
             helper.createSeedFilesPromise('app', {
