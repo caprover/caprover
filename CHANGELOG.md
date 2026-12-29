@@ -5,6 +5,7 @@ Available as `edge`
 - Improved: Added a Refresh action when app data is unavailable and a Create App button on the empty Overview page [PR-293](https://github.com/caprover/caprover-frontend/pull/293)
 - Fixed: App logs could hang indefinitely when Docker Swarm stopped responding. CapRover now retries with fewer log lines.
 - Fixed: Dashboard sidebar links now support opening pages in new tabs using middle-click, Ctrl/Cmd-click, or the browser context menu [PR-291](https://github.com/caprover/caprover-frontend/pull/291)
+- Fixed: Netdata now stays signed in across browser restarts with `localStorage`. With `No session persistence`, refreshing the dashboard also signs you out of Netdata [PR-303](https://github.com/caprover/caprover-frontend/pull/303) [PR-304](https://github.com/caprover/caprover-frontend/pull/304)
 
 ## [1.17.0] - 2026-12-11
 
