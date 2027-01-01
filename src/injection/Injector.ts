@@ -76,6 +76,7 @@ export function injectUser() {
 
                     const user: UserModel.UserInjected = {
                         namespace: namespace,
+                        isAdmin: true,
                         dataStore: datastore,
                         serviceManager: serviceManager,
                         otpAuthenticator: new OtpAuthenticator(
@@ -169,6 +170,7 @@ export function injectUserForBuildTrigger() {
 
                 const user: UserModel.UserInjected = {
                     namespace: namespace,
+                    isAdmin: false,
                     dataStore: datastore,
                     serviceManager: serviceManager,
                     otpAuthenticator: new OtpAuthenticator(
@@ -246,6 +248,7 @@ export function injectUserForWebhook() {
 
                 const user: UserModel.UserInjected = {
                     namespace: namespace,
+                    isAdmin: false,
                     dataStore: datastore,
                     otpAuthenticator: new OtpAuthenticator(
                         datastore,

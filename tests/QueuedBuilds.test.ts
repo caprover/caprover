@@ -77,6 +77,31 @@ describe('ServiceManager queued builds', () => {
         expect(ensureImage).toHaveBeenCalledTimes(2)
     })
 
+    test('replacing a queued build drops the previous registry permission', async () => {
+        const first = deferred<string>()
+        const ensureImage = jest
+            .fn()
+            .mockReturnValueOnce(first.promise)
+            .mockResolvedValueOnce('img-captain-second:1')
+        const manager = serviceManager(ensureImage)
+
+        const running = manager.scheduleDeployNewVersion('first', source)
+        const queued = manager.scheduleDeployNewVersion('second', {
+            ...source,
+            useBuildRegistryCredentials: true,
+        })
+        const replacement = manager.scheduleDeployNewVersion('second', {
+            uploadedTarPathSource: { uploadedTarPath: 'app.tar', gitHash: '' },
+        })
+        first.resolve('img-captain-first:1')
+        await Promise.all([running, queued, replacement])
+
+        expect(ensureImage).toHaveBeenCalledTimes(2)
+        expect(ensureImage.mock.calls[1][0]).toEqual({
+            uploadedTarPathSource: { uploadedTarPath: 'app.tar', gitHash: '' },
+        })
+    })
+
     test('a build queued behind another rejects with its own error', async () => {
         const first = deferred<string>()
         const ensureImage = jest

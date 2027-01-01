@@ -6,6 +6,7 @@ import { BaseHandlerResult } from '../../../BaseHandlerResult'
 export interface UploadCaptainDefinitionContentParams {
     appName: string
     isDetachedBuild: boolean
+    useBuildRegistryCredentials: boolean
     captainDefinitionContent?: string
     gitHash?: string
     uploadedTarPathSource?: string
@@ -18,6 +19,7 @@ export async function uploadCaptainDefinitionContent(
     const {
         appName,
         isDetachedBuild,
+        useBuildRegistryCredentials,
         captainDefinitionContent,
         gitHash,
         uploadedTarPathSource,
@@ -36,6 +38,7 @@ export async function uploadCaptainDefinitionContent(
     const promiseToDeployNewVer = serviceManager.scheduleDeployNewVersion(
         appName,
         {
+            useBuildRegistryCredentials,
             uploadedTarPathSource: hasTar
                 ? {
                       uploadedTarPath: uploadedTarPathSource as string,
