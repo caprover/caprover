@@ -276,25 +276,14 @@ export function injectUserForWebhook() {
  */
 export function injectUserUsingCookieDataOnly() {
     return function (req: Request, res: Response, next: NextFunction) {
-        Authenticator.getAuthenticator(CaptainConstants.rootNameSpace)
+        return Authenticator.getAuthenticator(CaptainConstants.rootNameSpace)
             .decodeAuthTokenFromCookies(
                 req.cookies[CaptainConstants.headerCookieAuth]
             )
             .then(function (user) {
                 res.locals.user = user
-
                 next()
             })
-            .catch(function (error) {
-                if (error && error.captainErrorType) {
-                    res.send(
-                        new BaseApi(error.captainErrorType, error.apiMessage)
-                    )
-                    return
-                }
-                Logger.e(error)
-                res.locals.user = undefined
-                next()
-            })
+            .catch(ApiStatusCodes.createCatcher(res))
     }
 }
