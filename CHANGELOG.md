@@ -2,6 +2,10 @@
 
 Available as `edge`
 
+## [1.17.1] - 2026-12-31
+
+- Security: Strengthened Docker registry credential selection and Netdata authentication and error handling.
+
 ## [1.17.0] - 2026-12-11
 
 - New: Choose a 301 or 302 status code for app domain redirects [PR-2562](https://github.com/caprover/caprover/pull/2562) [PR-281](https://github.com/caprover/caprover-frontend/pull/281)
