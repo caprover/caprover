@@ -146,12 +146,15 @@ class DockerRegistryHelper {
                     )
                 }
 
-                // if none of the registries explicitly relates to the image name, and no other explicit domain is defined,
-                // try Docker Hub registry as the default
+                // Docker treats localhost, dots, ports and uppercase letters in the first component as registry indicators.
+                const parts = imageName.split('/')
+                const first = parts[0]
                 if (
-                    imageName.split('/').length == 1 || // image is from Docker Hub
-                    imageName.split('/').length == 2 || // user/image is from Docker Hub
-                    isDomainDocker(imageName.split('/')[0])
+                    parts.length === 1 ||
+                    (parts.length === 2 &&
+                        first !== 'localhost' &&
+                        !/[.:A-Z]/.test(first)) ||
+                    isDomainDocker(first)
                 )
                     for (let index = 0; index < regs.length; index++) {
                         const element = regs[index]
