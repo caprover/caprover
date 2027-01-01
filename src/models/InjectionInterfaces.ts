@@ -5,6 +5,7 @@ import { UserManager } from '../user/UserManager'
 
 export interface UserInjected {
     namespace: string
+    isAdmin: boolean
     userManager: UserManager
 
     // @deprecated - use UserManager

@@ -63,6 +63,7 @@ class ApiManager {
             {
                 appName,
                 isDetachedBuild,
+                useBuildRegistryCredentials: true,
                 captainDefinitionContent,
                 gitHash,
             },

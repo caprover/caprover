@@ -75,8 +75,8 @@ router.post<{ appName: string }>(
     '/:appName/',
     upload.single('sourceFile'),
     function (req, res, next) {
-        const serviceManager =
-            InjectionExtractor.extractUserFromInjected(res).user.serviceManager
+        const { serviceManager, isAdmin } =
+            InjectionExtractor.extractUserFromInjected(res).user
 
         const appName = req.params.appName
         const isDetachedBuild = !!req.query.detached
@@ -88,6 +88,7 @@ router.post<{ appName: string }>(
             {
                 appName,
                 isDetachedBuild,
+                useBuildRegistryCredentials: isAdmin,
                 captainDefinitionContent: captainDefinitionContent || undefined,
                 gitHash: gitHash || undefined,
                 uploadedTarPathSource: tarballSourceFilePath || undefined,

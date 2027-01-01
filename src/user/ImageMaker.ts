@@ -198,7 +198,8 @@ export default class ImageMaker {
                             baseImageNameWithoutVerAndReg,
                             appName,
                             appVersion,
-                            envVars
+                            envVars,
+                            imageSource.useBuildRegistryCredentials === true
                         )
                     })
             })
@@ -261,7 +262,8 @@ export default class ImageMaker {
         baseImageNameWithoutVersionAndReg: string,
         appName: string,
         appVersion: number,
-        envVars: IAppEnvVar[]
+        envVars: IAppEnvVar[],
+        useBuildRegistryCredentials: boolean
     ) {
         const self = this
         return Promise.resolve() //
@@ -279,6 +281,8 @@ export default class ImageMaker {
                         )
                     })
                     .then(function () {
+                        if (!useBuildRegistryCredentials) return {}
+
                         return self.dockerRegistryHelper.createDockerRegistryConfig()
                     })
                     .then(function (registryConfig) {
