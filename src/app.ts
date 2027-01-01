@@ -138,9 +138,9 @@ app.use(
 )
 
 app.use(CaptainConstants.netDataRelativePath, function (req, res, next) {
-    if (!InjectionExtractor.extractUserFromInjected(res)) {
+    if (!InjectionExtractor.extractUserFromInjected(res).user) {
         Logger.e('User not logged in for NetData')
-        res.sendStatus(500)
+        res.sendStatus(401)
     } else {
         next()
     }
@@ -169,10 +169,7 @@ httpProxy.on('error', function (err, req, resOriginal: http.ServerResponse) {
 
 app.use(CaptainConstants.netDataRelativePath, function (req, res, next) {
     if (Utils.isNotGetRequest(req)) {
-        res.writeHead(401, {
-            'Content-Type': 'text/plain',
-        })
-        res.send('Demo mode is for viewing only')
+        res.status(401).type('text/plain').send('Demo mode is for viewing only')
         return
     }
 
@@ -241,7 +238,10 @@ app.use(function (req, res, next) {
 
 // error handler
 app.use(function (err, req, res, next) {
-    Promise.reject(err).catch(ApiStatusCodes.createCatcher(res))
+    if (res.headersSent) {
+        return next(err)
+    }
+    ApiStatusCodes.createCatcher(res)(err)
 } as express.ErrorRequestHandler)
 
 export default app

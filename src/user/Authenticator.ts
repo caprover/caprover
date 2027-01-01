@@ -196,27 +196,34 @@ class Authenticator {
             })
     }
 
-    decodeAuthTokenFromCookies(token: string) {
+    decodeAuthTokenFromCookies(token: unknown) {
         return this.decodeAuthToken(token, COOKIE_AUTH_SUFFIX)
     }
 
-    decodeAuthToken(token: string, keySuffix?: string) {
+    decodeAuthToken(token: unknown, keySuffix?: string) {
         const self = this
 
         return new Promise<UserJwt>(function (resolve, reject) {
+            function rejectInvalidToken() {
+                reject(
+                    ApiStatusCodes.createError(
+                        ApiStatusCodes.STATUS_AUTH_TOKEN_INVALID,
+                        'Auth token corrupted'
+                    )
+                )
+            }
+
+            if (typeof token !== 'string' || !token) {
+                return rejectInvalidToken()
+            }
+
             jwt.verify(
-                `${token}`,
+                token,
                 self.encryptionKey + (keySuffix ? keySuffix : ''),
                 function (err, rawDecoded: { data: UserJwt }) {
                     if (err) {
                         Logger.e(err)
-                        reject(
-                            ApiStatusCodes.createError(
-                                ApiStatusCodes.STATUS_AUTH_TOKEN_INVALID,
-                                'Auth token corrupted'
-                            )
-                        )
-                        return
+                        return rejectInvalidToken()
                     }
 
                     const decodedData = rawDecoded.data
