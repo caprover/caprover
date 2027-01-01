@@ -7,6 +7,10 @@ Available as `edge`
 - Fixed: Dashboard sidebar links now support opening pages in new tabs using middle-click, Ctrl/Cmd-click, or the browser context menu [PR-291](https://github.com/caprover/caprover-frontend/pull/291)
 - Fixed: Netdata now stays signed in across browser restarts with `localStorage`. With `No session persistence`, refreshing the dashboard also signs you out of Netdata [PR-303](https://github.com/caprover/caprover-frontend/pull/303) [PR-304](https://github.com/caprover/caprover-frontend/pull/304)
 
+## [1.17.1] - 2026-12-31
+
+- Security: Strengthened Docker registry credential selection and Netdata authentication and error handling.
+
 ## [1.17.0] - 2026-12-11
 
 - New: Choose a 301 or 302 status code for app domain redirects [PR-2562](https://github.com/caprover/caprover/pull/2562) [PR-281](https://github.com/caprover/caprover-frontend/pull/281)
